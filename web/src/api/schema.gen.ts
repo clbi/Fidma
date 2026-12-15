@@ -857,6 +857,114 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/assistant": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether the in-app assistant is on, and how to connect MCP clients */
+        get: operations["assistantInfo"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/files/{fileId}/assistant": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                fileId: components["parameters"]["FileId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send a turn to the assistant about this file and stream the answer
+         * @description The client keeps the conversation and sends it with every turn. The
+         *     answer streams as server-sent events: `text` (`{"delta"}`), `tool`
+         *     (`{"id", "name", "status", "input", "result"}`; status is `running`,
+         *     `done`, `failed` or `proposed`), `error` (`{"message"}`) and `done`
+         *     with the updated `messages` and, when tools that change the file wait
+         *     for the user, `pending`. To continue a pending turn, send the
+         *     messages, `pending` and `decisions` (tool use id to true or false).
+         *     Viewers get only the tools that read.
+         */
+        post: operations["assistantChat"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/oauth/authorize": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Check an OAuth authorization request for the consent page
+         * @description Takes the authorization request's query parameters (`client_id`,
+         *     `redirect_uri`, `response_type`, `code_challenge`,
+         *     `code_challenge_method`, `scope`, `state`, `resource`). An unknown
+         *     client or redirect URI is a 400 to show the user; other problems come
+         *     back as `error` with a `redirect` that sends the user back to the
+         *     client. The OAuth endpoints themselves (`/oauth/token`,
+         *     `/oauth/register`, `/oauth/revoke` and the `/.well-known` metadata)
+         *     and the MCP server at `/mcp` are outside `/api/v1`.
+         */
+        get: operations["getOAuthAuthorization"];
+        put?: never;
+        /** Allow or deny an OAuth authorization request */
+        post: operations["decideOAuthAuthorization"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/oauth-grants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Apps the caller connected to the MCP server, newest first */
+        get: operations["listOAuthGrants"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/oauth-grants/{grantId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Disconnect an app and revoke its tokens */
+        delete: operations["revokeOAuthGrant"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1254,6 +1362,98 @@ export interface components {
         CreateShareLinkRequest: {
             /** @enum {string} */
             role: "viewer" | "commenter";
+        };
+        AssistantInfo: {
+            /** @description Whether the in-app assistant is configured */
+            enabled: boolean;
+            /** @description The model it uses */
+            model?: string;
+            mcp: {
+                enabled: boolean;
+                /** @description Whether MCP clients may use the tools that change files */
+                write: boolean;
+                /** @description The MCP server URL to give a client */
+                url: string;
+            };
+            tools?: components["schemas"]["ToolInfo"][];
+        };
+        ToolInfo: {
+            name: string;
+            title: string;
+            description: string;
+            /** @description Whether the tool changes data */
+            write: boolean;
+        };
+        AssistantTurn: {
+            /** @description The conversation so far, as returned by the last `done` event, plus the new user message */
+            messages: components["schemas"]["AssistantMessage"][];
+            /** @description Ids of the selected nodes, as context */
+            selection?: string[];
+            /** @description The page the user is looking at */
+            pageId?: string;
+            /** @description The `pending` object of the last `done` event, sent back unchanged */
+            pending?: Record<string, never>;
+            /** @description Tool use id to whether the user allows it */
+            decisions?: {
+                [key: string]: boolean;
+            };
+        };
+        AssistantMessage: {
+            /** @enum {string} */
+            role: "user" | "assistant";
+            content: components["schemas"]["AssistantBlock"][];
+        };
+        AssistantBlock: {
+            /** @enum {string} */
+            type: "text" | "tool_use" | "tool_result";
+            text?: string;
+            /** @description Tool use id (tool_use) */
+            id?: string;
+            /** @description Tool name (tool_use) */
+            name?: string;
+            /** @description Tool input (tool_use) */
+            input?: Record<string, never>;
+            /** @description The tool use this answers (tool_result) */
+            toolUseId?: string;
+            /** @description The result as text (tool_result) */
+            content?: string;
+            isError?: boolean;
+        };
+        OAuthRequest: {
+            clientId: string;
+            clientName: string;
+            redirectUri: string;
+            /** @description mcp:read, optionally with mcp:write */
+            scope: string;
+            /** @description Whether the client asks to change files */
+            write: boolean;
+            /** @description An OAuth error to send the user back with */
+            error?: string;
+            /** @description Where to send the user back when error is set */
+            redirect?: string;
+        };
+        /** @description The authorization request's parameters plus the user's answer */
+        OAuthDecision: {
+            approve: boolean;
+            client_id: string;
+            redirect_uri: string;
+            response_type: string;
+            code_challenge: string;
+            code_challenge_method: string;
+            scope?: string;
+            state?: string;
+            resource?: string;
+        };
+        OAuthGrant: {
+            /** Format: uuid */
+            id: string;
+            clientId: string;
+            clientName: string;
+            scope: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            lastUsedAt?: string;
         };
     };
     responses: {
@@ -2969,6 +3169,152 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+        };
+    };
+    assistantInfo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantInfo"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    assistantChat: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                fileId: components["parameters"]["FileId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssistantTurn"];
+            };
+        };
+        responses: {
+            /** @description Event stream */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getOAuthAuthorization: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The client and what it asks for */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OAuthRequest"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    decideOAuthAuthorization: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OAuthDecision"];
+            };
+        };
+        responses: {
+            /** @description Where to send the browser, with a code or an error */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        redirect: string;
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    listOAuthGrants: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        grants: components["schemas"]["OAuthGrant"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    revokeOAuthGrant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                grantId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Revoked */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
         };
     };
 }

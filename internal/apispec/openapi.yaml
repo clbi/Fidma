@@ -44,6 +44,7 @@ tags:
   - name: versions
   - name: comments
   - name: notifications
+  - name: ai
 
 paths:
   /meta:
@@ -1158,6 +1159,137 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
 
+  /assistant:
+    get:
+      tags: [ai]
+      operationId: assistantInfo
+      summary: Whether the in-app assistant is on, and how to connect MCP clients
+      x-fidma-ticket: O-06
+      x-fidma-planned: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AssistantInfo" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /files/{fileId}/assistant:
+    parameters:
+      - $ref: "#/components/parameters/FileId"
+    post:
+      tags: [ai]
+      operationId: assistantChat
+      summary: Send a turn to the assistant about this file and stream the answer
+      description: |
+        The client keeps the conversation and sends it with every turn. The
+        answer streams as server-sent events: `text` (`{"delta"}`), `tool`
+        (`{"id", "name", "status", "input", "result"}`; status is `running`,
+        `done`, `failed` or `proposed`), `error` (`{"message"}`) and `done`
+        with the updated `messages` and, when tools that change the file wait
+        for the user, `pending`. To continue a pending turn, send the
+        messages, `pending` and `decisions` (tool use id to true or false).
+        Viewers get only the tools that read.
+      x-fidma-ticket: O-06
+      x-fidma-planned: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AssistantTurn" }
+      responses:
+        "200":
+          description: Event stream
+          content:
+            text/event-stream:
+              schema: { type: string }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /oauth/authorize:
+    get:
+      tags: [ai]
+      operationId: getOAuthAuthorization
+      summary: Check an OAuth authorization request for the consent page
+      description: |
+        Takes the authorization request's query parameters (`client_id`,
+        `redirect_uri`, `response_type`, `code_challenge`,
+        `code_challenge_method`, `scope`, `state`, `resource`). An unknown
+        client or redirect URI is a 400 to show the user; other problems come
+        back as `error` with a `redirect` that sends the user back to the
+        client. The OAuth endpoints themselves (`/oauth/token`,
+        `/oauth/register`, `/oauth/revoke` and the `/.well-known` metadata)
+        and the MCP server at `/mcp` are outside `/api/v1`.
+      x-fidma-ticket: O-06
+      x-fidma-planned: true
+      responses:
+        "200":
+          description: The client and what it asks for
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OAuthRequest" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      tags: [ai]
+      operationId: decideOAuthAuthorization
+      summary: Allow or deny an OAuth authorization request
+      x-fidma-ticket: O-06
+      x-fidma-planned: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OAuthDecision" }
+      responses:
+        "200":
+          description: Where to send the browser, with a code or an error
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [redirect]
+                properties:
+                  redirect: { type: string }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /me/oauth-grants:
+    get:
+      tags: [ai]
+      operationId: listOAuthGrants
+      summary: Apps the caller connected to the MCP server, newest first
+      x-fidma-ticket: O-06
+      x-fidma-planned: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [grants]
+                properties:
+                  grants:
+                    type: array
+                    items: { $ref: "#/components/schemas/OAuthGrant" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /me/oauth-grants/{grantId}:
+    delete:
+      tags: [ai]
+      operationId: revokeOAuthGrant
+      summary: Disconnect an app and revoke its tokens
+      x-fidma-ticket: O-06
+      x-fidma-planned: true
+      parameters:
+        - name: grantId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "204": { description: Revoked }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
 components:
   securitySchemes:
     session:
@@ -1727,3 +1859,102 @@ components:
         role:
           type: string
           enum: [viewer, commenter]
+    AssistantInfo:
+      type: object
+      required: [enabled, mcp]
+      properties:
+        enabled: { type: boolean, description: Whether the in-app assistant is configured }
+        model: { type: string, description: The model it uses }
+        mcp:
+          type: object
+          required: [enabled, write, url]
+          properties:
+            enabled: { type: boolean }
+            write: { type: boolean, description: Whether MCP clients may use the tools that change files }
+            url: { type: string, description: The MCP server URL to give a client }
+        tools:
+          type: array
+          items: { $ref: "#/components/schemas/ToolInfo" }
+    ToolInfo:
+      type: object
+      required: [name, title, description, write]
+      properties:
+        name: { type: string }
+        title: { type: string }
+        description: { type: string }
+        write: { type: boolean, description: Whether the tool changes data }
+    AssistantTurn:
+      type: object
+      required: [messages]
+      properties:
+        messages:
+          type: array
+          description: The conversation so far, as returned by the last `done` event, plus the new user message
+          items: { $ref: "#/components/schemas/AssistantMessage" }
+        selection:
+          type: array
+          description: Ids of the selected nodes, as context
+          items: { type: string }
+        pageId: { type: string, description: The page the user is looking at }
+        pending:
+          type: object
+          description: The `pending` object of the last `done` event, sent back unchanged
+        decisions:
+          type: object
+          description: Tool use id to whether the user allows it
+          additionalProperties: { type: boolean }
+    AssistantMessage:
+      type: object
+      required: [role, content]
+      properties:
+        role: { type: string, enum: [user, assistant] }
+        content:
+          type: array
+          items: { $ref: "#/components/schemas/AssistantBlock" }
+    AssistantBlock:
+      type: object
+      required: [type]
+      properties:
+        type: { type: string, enum: [text, tool_use, tool_result] }
+        text: { type: string }
+        id: { type: string, description: Tool use id (tool_use) }
+        name: { type: string, description: Tool name (tool_use) }
+        input: { type: object, description: Tool input (tool_use) }
+        toolUseId: { type: string, description: The tool use this answers (tool_result) }
+        content: { type: string, description: The result as text (tool_result) }
+        isError: { type: boolean }
+    OAuthRequest:
+      type: object
+      required: [clientId, clientName, redirectUri, scope, write]
+      properties:
+        clientId: { type: string }
+        clientName: { type: string }
+        redirectUri: { type: string }
+        scope: { type: string, description: "mcp:read, optionally with mcp:write" }
+        write: { type: boolean, description: Whether the client asks to change files }
+        error: { type: string, description: An OAuth error to send the user back with }
+        redirect: { type: string, description: Where to send the user back when error is set }
+    OAuthDecision:
+      type: object
+      required: [approve, client_id, redirect_uri, response_type, code_challenge, code_challenge_method]
+      description: The authorization request's parameters plus the user's answer
+      properties:
+        approve: { type: boolean }
+        client_id: { type: string }
+        redirect_uri: { type: string }
+        response_type: { type: string }
+        code_challenge: { type: string }
+        code_challenge_method: { type: string }
+        scope: { type: string }
+        state: { type: string }
+        resource: { type: string }
+    OAuthGrant:
+      type: object
+      required: [id, clientId, clientName, scope, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        clientId: { type: string }
+        clientName: { type: string }
+        scope: { type: string }
+        createdAt: { type: string, format: date-time }
+        lastUsedAt: { type: string, format: date-time }
