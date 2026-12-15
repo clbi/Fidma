@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 type Asset struct {
@@ -34,6 +35,26 @@ type AuditLog struct {
 	Details    []byte        `json:"details"`
 	Ip         string        `json:"ip"`
 	RequestID  string        `json:"requestId"`
+}
+
+type BackupRun struct {
+	ID         uuid.UUID     `json:"id"`
+	Name       string        `json:"name"`
+	Trigger    string        `json:"trigger"`
+	State      string        `json:"state"`
+	Target     string        `json:"target"`
+	StartedBy  uuid.NullUUID `json:"startedBy"`
+	StartedAt  time.Time     `json:"startedAt"`
+	UpdatedAt  time.Time     `json:"updatedAt"`
+	FinishedAt *time.Time    `json:"finishedAt"`
+	Parts      int32         `json:"parts"`
+	Size       int64         `json:"size"`
+	Tables     int32         `json:"tables"`
+	Rows       int64         `json:"rows"`
+	Files      int32         `json:"files"`
+	Missing    int32         `json:"missing"`
+	Error      pgtype.Text   `json:"error"`
+	DeletedAt  *time.Time    `json:"deletedAt"`
 }
 
 type File struct {

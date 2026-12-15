@@ -184,3 +184,28 @@ func TestLoadAssets(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadBackup(t *testing.T) {
+	c, err := Load(env(map[string]string{"FIDMA_DATABASE_URL": "x"}))
+	if err != nil || c.Backup.Target != "" || c.Backup.Hour != 2 || c.Backup.Keep != 7 {
+		t.Fatalf("defaults: %+v %v", c.Backup, err)
+	}
+	c, err = Load(env(map[string]string{"FIDMA_DATABASE_URL": "x", "FIDMA_BACKUP_TARGET": "folder", "FIDMA_BACKUP_DIR": "/backups",
+		"FIDMA_BACKUP_PASSPHRASE": "correct horse battery", "FIDMA_BACKUP_HOUR": "23", "FIDMA_BACKUP_KEEP": "30"}))
+	if err != nil || c.Backup.Dir != "/backups" || c.Backup.Hour != 23 || c.Backup.Keep != 30 {
+		t.Fatalf("folder: %+v %v", c.Backup, err)
+	}
+	for _, bad := range []map[string]string{
+		{"FIDMA_BACKUP_TARGET": "folder", "FIDMA_BACKUP_PASSPHRASE": "correct horse battery"},
+		{"FIDMA_BACKUP_TARGET": "folder", "FIDMA_BACKUP_DIR": "/b", "FIDMA_BACKUP_PASSPHRASE": "short"},
+		{"FIDMA_BACKUP_TARGET": "s3", "FIDMA_BACKUP_PASSPHRASE": "correct horse battery"},
+		{"FIDMA_BACKUP_TARGET": "ftp"},
+		{"FIDMA_BACKUP_HOUR": "24"},
+		{"FIDMA_BACKUP_KEEP": "0"},
+	} {
+		bad["FIDMA_DATABASE_URL"] = "x"
+		if _, err := Load(env(bad)); err == nil {
+			t.Errorf("%v: no error", bad)
+		}
+	}
+}

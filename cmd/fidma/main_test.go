@@ -137,3 +137,46 @@ func dropSchema(t *testing.T, url, schema string) {
 	defer pool.Close()
 	_, _ = pool.Exec(context.Background(), "DROP SCHEMA IF EXISTS "+pgx.Identifier{schema}.Sanitize()+" CASCADE")
 }
+
+func TestBackupCommand(t *testing.T) {
+	url := testdb.URL(t)
+	src, dst := testdb.Schema(t), testdb.Schema(t)
+	t.Cleanup(func() { dropSchema(t, url, src); dropSchema(t, url, dst) })
+	dir := t.TempDir()
+	envFor := func(schema string) func(string) string {
+		return envOf(map[string]string{
+			"FIDMA_DATABASE_URL":      url,
+			"FIDMA_DATABASE_SCHEMA":   schema,
+			"FIDMA_LOG_FORMAT":        "text",
+			"FIDMA_BACKUP_TARGET":     "folder",
+			"FIDMA_BACKUP_DIR":        dir,
+			"FIDMA_BACKUP_PASSPHRASE": "a long enough passphrase",
+		})
+	}
+	ctx := context.Background()
+	var out bytes.Buffer
+	if code := run(ctx, []string{"migrate"}, envFor(src), &out, &out, nil); code != 0 {
+		t.Fatalf("migrate: %s", out.String())
+	}
+	out.Reset()
+	if code := run(ctx, []string{"backup", "run"}, envFor(src), &out, &out, nil); code != 0 {
+		t.Fatalf("backup run: %s", out.String())
+	}
+	_, after, ok := strings.Cut(out.String(), "done: ")
+	if !ok {
+		t.Fatalf("backup run output: %s", out.String())
+	}
+	name, _, _ := strings.Cut(after, ",")
+	out.Reset()
+	if code := run(ctx, []string{"backup", "list"}, envFor(src), &out, &out, nil); code != 0 || !strings.Contains(out.String(), name) {
+		t.Fatalf("backup list: %s", out.String())
+	}
+	out.Reset()
+	if code := run(ctx, []string{"backup", "restore", "--name", name}, envFor(dst), &out, &out, nil); code != 0 || !strings.Contains(out.String(), "restored the backup") {
+		t.Fatalf("backup restore: %s", out.String())
+	}
+	out.Reset()
+	if code := run(ctx, []string{"backup", "nope"}, envFor(src), &out, &out, nil); code == 0 {
+		t.Fatal("unknown backup command accepted")
+	}
+}

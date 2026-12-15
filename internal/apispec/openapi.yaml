@@ -40,6 +40,7 @@ tags:
   - name: files
   - name: access
   - name: assets
+  - name: admin
 
 paths:
   /meta:
@@ -197,6 +198,35 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Invitation" }
         "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /admin/backups:
+    get:
+      tags: [admin]
+      operationId: listBackups
+      summary: Backup settings and the latest backups (admins)
+      x-fidma-ticket: F-10
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BackupStatus" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [admin]
+      operationId: startBackup
+      summary: Start a backup now; it runs in the background (admins)
+      x-fidma-ticket: F-10
+      responses:
+        "202":
+          description: Started
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Backup" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "409": { $ref: "#/components/responses/Conflict" }
 
@@ -1112,6 +1142,53 @@ components:
             family: { type: string }
             weight: { type: integer }
             style: { type: string, enum: [normal, italic] }
+
+    BackupStatus:
+      type: object
+      required: [enabled, target, hourUtc, keep, next, backups]
+      properties:
+        enabled:
+          type: boolean
+          description: A backup target is set up (FIDMA_BACKUP_TARGET)
+        target: { type: string, description: "folder, s3, or empty" }
+        hourUtc: { type: integer, description: Hour of the daily backup }
+        keep: { type: integer, description: Successful backups kept }
+        next: { type: [string, "null"], format: date-time }
+        backups:
+          type: array
+          items: { $ref: "#/components/schemas/Backup" }
+    Backup:
+      type: object
+      required: [id, name, trigger, state, target, startedBy, startedAt, finishedAt, parts, size, tables, rows, files, missing, deletedAt]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        trigger: { type: string, enum: [scheduled, manual] }
+        state: { type: string, enum: [running, succeeded, failed] }
+        target: { type: string }
+        startedBy:
+          oneOf:
+            - $ref: "#/components/schemas/BackupPerson"
+            - type: "null"
+        startedAt: { type: string, format: date-time }
+        finishedAt: { type: [string, "null"], format: date-time }
+        parts: { type: integer }
+        size: { type: integer, description: Bytes of the encrypted backup }
+        tables: { type: integer }
+        rows: { type: integer }
+        files: { type: integer, description: Assets copied from outside Postgres }
+        missing: { type: integer, description: Assets that could not be read }
+        error: { type: string }
+        deletedAt:
+          type: [string, "null"]
+          format: date-time
+          description: When retention removed the backup's files
+    BackupPerson:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
 
     Member:
       type: object

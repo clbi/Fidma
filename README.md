@@ -76,6 +76,12 @@ in an S3-compatible bucket (`FIDMA_ASSET_STORAGE=s3`, with
 `FIDMA_MAX_IMAGE_MB` (20) and `FIDMA_MAX_FONT_MB` (10). Assets no file or
 team uses any more are removed after a day.
 
+Backups: set `FIDMA_BACKUP_TARGET` (`folder` with `FIDMA_BACKUP_DIR`, or
+`s3` for the asset bucket) and `FIDMA_BACKUP_PASSPHRASE` for an encrypted
+backup every day at `FIDMA_BACKUP_HOUR` (UTC, default 2), keeping
+`FIDMA_BACKUP_KEEP` (7). `fidma backup run|list|restore` works from the
+command line; see [Backups](docs/backup.md).
+
 `/healthz` answers while the process runs; `/readyz` also checks the
 database and fails while the server shuts down.
 
@@ -88,3 +94,4 @@ Deploying: [Fly.io demo](docs/deploy/fly.md), [Supabase Postgres](docs/deploy/su
 - [Architecture decisions](docs/adr/README.md)
 - [Glossary](CONTEXT.md)
 - [Permissions](docs/permissions.md)
+- [Backups](docs/backup.md)

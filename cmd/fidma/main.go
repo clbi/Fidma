@@ -55,9 +55,9 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 	case "version", "-version", "--version":
 		fmt.Fprintln(stdout, buildinfo.Get())
 		return 0
-	case "serve", "migrate":
+	case "serve", "migrate", "backup":
 	default:
-		fmt.Fprintf(stderr, "fidma: unknown command %q\nusage: fidma [serve|migrate|version]\n", cmd)
+		fmt.Fprintf(stderr, "fidma: unknown command %q\nusage: fidma [serve|migrate|backup|version]\n", cmd)
 		return 2
 	}
 
@@ -69,9 +69,12 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 	log := newLogger(cfg, stdout)
 	slog.SetDefault(log)
 
-	if cmd == "migrate" {
+	switch cmd {
+	case "migrate":
 		err = migrate(ctx, cfg, log)
-	} else {
+	case "backup":
+		err = backupCommand(ctx, cfg, log, args[1:], os.Stdin, stdout)
+	default:
 		err = serve(ctx, cfg, log, ready)
 	}
 	if err != nil {
@@ -135,12 +138,20 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready chan<
 	})
 	authSvc.Register(handler)
 	workspace.New(pool, log, cfg.BaseURL).Register(handler)
-	assetSvc, err := newAssets(cfg, pool, log)
+	stores, err := newStores(cfg)
 	if err != nil {
 		return err
 	}
+	assetSvc := assets.New(pool, log, stores, assets.Limits{Image: cfg.MaxImageBytes, Font: cfg.MaxFontBytes})
 	assetSvc.Register(handler)
+	backups, err := newBackups(cfg, pool, log, stores)
+	if err != nil {
+		return err
+	}
+	backups.Background = ctx
+	backups.Register(handler)
 	go housekeeping(ctx, log, authSvc.Cleanup, assetSvc.Cleanup)
+	go backups.Schedule(ctx)
 	srv := &http.Server{
 		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
@@ -214,21 +225,21 @@ func roomHandler(cfg config.Config, log *slog.Logger, pool *pgxpool.Pool) http.H
 	return hub.Handler(authorize, origins)
 }
 
-// newAssets sets up image and font storage.
-func newAssets(cfg config.Config, pool *pgxpool.Pool, log *slog.Logger) (*assets.Service, error) {
-	var s3 *assets.S3
-	if cfg.S3.Bucket != "" {
-		var err error
-		s3, err = assets.NewS3(assets.S3Config(cfg.S3))
-		if err != nil {
-			return nil, err
-		}
+// newS3 returns the configured bucket, or nil.
+func newS3(cfg config.Config) (*assets.S3, error) {
+	if cfg.S3.Bucket == "" {
+		return nil, nil
 	}
-	stores, err := assets.NewStores(cfg.AssetStorage, s3)
+	return assets.NewS3(assets.S3Config(cfg.S3))
+}
+
+// newStores sets up image and font storage.
+func newStores(cfg config.Config) (*assets.Stores, error) {
+	s3, err := newS3(cfg)
 	if err != nil {
 		return nil, err
 	}
-	return assets.New(pool, log, stores, assets.Limits{Image: cfg.MaxImageBytes, Font: cfg.MaxFontBytes}), nil
+	return assets.NewStores(cfg.AssetStorage, s3)
 }
 
 // housekeeping runs periodic cleanup until ctx ends.

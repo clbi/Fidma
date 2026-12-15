@@ -97,3 +97,21 @@ func (st *Stores) get(name string) (Store, error) {
 	}
 	return s, nil
 }
+
+// Read returns the content of the asset hash kept in backend, for backups.
+func (st *Stores) Read(ctx context.Context, db dbq.DBTX, backend, hash string) ([]byte, error) {
+	s, err := st.get(backend)
+	if err != nil {
+		return nil, err
+	}
+	return s.Get(ctx, db, hash)
+}
+
+// Write stores the content of the asset hash in backend, for restores.
+func (st *Stores) Write(ctx context.Context, tx dbq.DBTX, backend, hash, contentType string, data []byte) error {
+	s, err := st.get(backend)
+	if err != nil {
+		return err
+	}
+	return s.Put(ctx, tx, hash, contentType, data)
+}

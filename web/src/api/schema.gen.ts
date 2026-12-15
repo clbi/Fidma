@@ -145,6 +145,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/backups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Backup settings and the latest backups (admins) */
+        get: operations["listBackups"];
+        put?: never;
+        /** Start a backup now; it runs in the background (admins) */
+        post: operations["startBackup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/teams": {
         parameters: {
             query?: never;
@@ -788,6 +806,54 @@ export interface components {
             /** @enum {string} */
             style: "normal" | "italic";
         };
+        BackupStatus: {
+            /** @description A backup target is set up (FIDMA_BACKUP_TARGET) */
+            enabled: boolean;
+            /** @description folder, s3, or empty */
+            target: string;
+            /** @description Hour of the daily backup */
+            hourUtc: number;
+            /** @description Successful backups kept */
+            keep: number;
+            /** Format: date-time */
+            next: string | null;
+            backups: components["schemas"]["Backup"][];
+        };
+        Backup: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** @enum {string} */
+            trigger: "scheduled" | "manual";
+            /** @enum {string} */
+            state: "running" | "succeeded" | "failed";
+            target: string;
+            startedBy: components["schemas"]["BackupPerson"] | null;
+            /** Format: date-time */
+            startedAt: string;
+            /** Format: date-time */
+            finishedAt: string | null;
+            parts: number;
+            /** @description Bytes of the encrypted backup */
+            size: number;
+            tables: number;
+            rows: number;
+            /** @description Assets copied from outside Postgres */
+            files: number;
+            /** @description Assets that could not be read */
+            missing: number;
+            error?: string;
+            /**
+             * Format: date-time
+             * @description When retention removed the backup's files
+             */
+            deletedAt: string | null;
+        };
+        BackupPerson: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
         Member: {
             user: components["schemas"]["User"];
             role: components["schemas"]["Role"];
@@ -1120,6 +1186,51 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    listBackups: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupStatus"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    startBackup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Started */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Backup"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             409: components["responses"]["Conflict"];
         };
