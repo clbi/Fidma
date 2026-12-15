@@ -9,10 +9,20 @@
  * then strokes (aligned inside, centre or outside, with dashes, caps, joins
  * and arrow heads on lines). Text (C-05) and effects (C-07) plug in here.
  */
-import type { FidmaNode, NodeId, Paint, SceneNode, StrokeCap, TextNode } from '../doc/schema'
+import type { Effect, FidmaNode, NodeId, Paint, SceneNode, ShadowEffect, StrokeCap, TextNode } from '../doc/schema'
+import {
+  createLayer,
+  defaultLayerFactory,
+  drawDropShadow,
+  drawInnerShadows,
+  effectMargin,
+  supportsFilter,
+  visibleEffects,
+  type LayerFactory,
+} from './effects'
 import type { FontSource } from './fonts'
 import type { ImageSource } from './images'
-import { applyToPoint, multiply, scaling, type Matrix } from './math'
+import { applyToPoint, boundsOfBox, expandRect, IDENTITY, invert, multiply, rectFromPoints, scaling, type Matrix, type Rect } from './math'
 import {
   blendToComposite,
   colorToCss,
@@ -45,6 +55,8 @@ export interface Canvas2DOptions {
   fonts?: FontSource
   /** Text measuring; defaults to the renderer's own context. */
   measurer?: TextMeasurer
+  /** Offscreen canvases for effects; defaults to OffscreenCanvas. */
+  layers?: LayerFactory
 }
 
 /** Far enough to cover any canvas for the outside-stroke clip. */
@@ -56,6 +68,32 @@ const CAP: Record<StrokeCap, CanvasLineCap> = {
   square: 'square',
   'arrow-lines': 'butt',
   'arrow-equilateral': 'butt',
+}
+
+function toMatrix(m: DOMMatrix | { a?: number }): Matrix {
+  const d = m as DOMMatrix
+  return typeof d.a === 'number' ? [d.a, d.b, d.c, d.d, d.e, d.f] : IDENTITY
+}
+
+function descendants(scene: Scene, id: NodeId): NodeId[] {
+  const out: NodeId[] = []
+  const walk = (n: NodeId) => {
+    for (const c of scene.childrenOf(n)) {
+      out.push(c)
+      walk(c)
+    }
+  }
+  walk(id)
+  return out
+}
+
+function unionRect(a: Rect, b: Rect): Rect {
+  return { minX: Math.min(a.minX, b.minX), minY: Math.min(a.minY, b.minY), maxX: Math.max(a.maxX, b.maxX), maxY: Math.max(a.maxY, b.maxY) }
+}
+
+function intersectRect(a: Rect, b: Rect): Rect | null {
+  const r = { minX: Math.max(a.minX, b.minX), minY: Math.max(a.minY, b.minY), maxX: Math.min(a.maxX, b.maxX), maxY: Math.min(a.maxY, b.maxY) }
+  return r.maxX > r.minX && r.maxY > r.minY ? r : null
 }
 
 function cssFontOf(node: Pick<TextNode, 'style'>): string {
@@ -83,12 +121,14 @@ export class Canvas2DRenderer implements Renderer {
   private measurer: TextMeasurer | undefined
   /** Layouts by node object; nodes are immutable, so a changed node is a new key. */
   private layouts = new WeakMap<TextNode, TextLayout>()
+  private readonly layers: LayerFactory
 
   constructor(target: CanvasTarget, options: Canvas2DOptions = {}) {
     this.target = target
     this.images = options.images
     this.fonts = options.fonts
     this.measurer = options.measurer
+    this.layers = options.layers ?? defaultLayerFactory
     const ctx = target.getContext('2d')
     if (!ctx) throw new Error('Canvas 2D is not available')
     this.ctx = ctx
@@ -187,7 +227,13 @@ export class Canvas2DRenderer implements Renderer {
     for (let i = 0; i < masks; i++) ctx.restore()
   }
 
-  private drawNode(scene: Scene, id: NodeId, visible: ReadonlySet<NodeId> | undefined, stats: RenderStats): void {
+  private drawNode(
+    scene: Scene,
+    id: NodeId,
+    visible: ReadonlySet<NodeId> | undefined,
+    stats: RenderStats,
+    asLayer = false,
+  ): void {
     const node = scene.get(id) as FidmaNode | undefined
     if (!node || node.type === 'page' || !node.visible) return
     const inView = !visible || visible.has(id)
@@ -199,12 +245,18 @@ export class Canvas2DRenderer implements Renderer {
       if (clips || children.length === 0) return
     }
     if (node.opacity <= 0) return
+    if (inView && !asLayer && node.effects.length > 0) {
+      const effects = visibleEffects(node.effects)
+      if (effects.length > 0 && this.drawWithEffects(scene, id, node, effects, visible, stats)) return
+    }
 
     const { ctx } = this
     ctx.save()
     ctx.transform(...scene.localMatrix(id))
-    ctx.globalAlpha *= node.opacity
-    if (node.blendMode !== 'normal') ctx.globalCompositeOperation = blendToComposite(node.blendMode)
+    if (!asLayer) {
+      ctx.globalAlpha *= node.opacity
+      if (node.blendMode !== 'normal') ctx.globalCompositeOperation = blendToComposite(node.blendMode)
+    }
 
     if (inView) {
       if (node.type === 'text') this.paintText(node)
@@ -223,6 +275,93 @@ export class Canvas2DRenderer implements Renderer {
     }
     if (inView) this.paintStrokes(node)
     ctx.restore()
+  }
+
+  /**
+   * Draws a node with effects through a layer (see effects.ts). Returns false
+   * when no layer could be made; the node is then drawn without effects.
+   */
+  private drawWithEffects(
+    scene: Scene,
+    id: NodeId,
+    node: SceneNode,
+    effects: Effect[],
+    visible: ReadonlySet<NodeId> | undefined,
+    stats: RenderStats,
+  ): boolean {
+    const main = this.ctx
+    const parent = toMatrix(main.getTransform())
+    const device = multiply(parent, scene.localMatrix(id))
+    const scale = Math.sqrt(Math.abs(device[0] * device[3] - device[1] * device[2])) || 1
+    const margin = effectMargin(effects) * scale + 2
+
+    // Device bounds of the content: the node's box, or its whole subtree unless it clips.
+    const clips = 'clipsContent' in node && node.clipsContent
+    const box = node.type === 'text' && node.characters.length > 0 ? this.textLayout(node) : node
+    let content = boundsOfBox(device, Math.max(box.width, node.width), Math.max(box.height, node.height))
+    if (!clips) {
+      // World to the current device space (also right inside another layer).
+      const toDevice = multiply(device, invert(scene.worldMatrix(id)) ?? IDENTITY)
+      for (const d of descendants(scene, id)) {
+        const b = scene.worldBounds(d)
+        const r = rectFromPoints([
+          applyToPoint(toDevice, { x: b.minX, y: b.minY }),
+          applyToPoint(toDevice, { x: b.maxX, y: b.maxY }),
+          applyToPoint(toDevice, { x: b.minX, y: b.maxY }),
+          applyToPoint(toDevice, { x: b.maxX, y: b.minY }),
+        ])
+        content = unionRect(content, r)
+      }
+    }
+    // Strokes may sit outside the box.
+    if ('strokeWeight' in node) content = expandRect(content, node.strokeWeight * scale)
+    const view: Rect = { minX: -margin, minY: -margin, maxX: this.target.width + margin, maxY: this.target.height + margin }
+    const area = intersectRect(expandRect(content, margin), view)
+    if (!area) return true
+    const rect = { minX: Math.floor(area.minX), minY: Math.floor(area.minY), maxX: Math.ceil(area.maxX), maxY: Math.ceil(area.maxY) }
+    const layer = createLayer(this.layers, rect)
+    if (!layer) return false
+
+    // 1. Background blur, clipped to the node's outline.
+    const filters = supportsFilter(main)
+    for (const e of effects) {
+      if (e.type !== 'background-blur' || !filters) continue
+      main.save()
+      main.setTransform(...device)
+      main.beginPath()
+      const path = nodePath(main, node)
+      main.setTransform(1, 0, 0, 1, 0, 0)
+      if (path) {
+        main.clip(path.fillRule)
+        main.filter = `blur(${(e.radius * scale) / 2}px)`
+        main.drawImage(this.target as unknown as CanvasImageSource, 0, 0)
+      }
+      main.restore()
+    }
+
+    // Draw the node into the layer, without its own opacity and blend mode.
+    layer.ctx.setTransform(1, 0, 0, 1, -rect.minX, -rect.minY)
+    layer.ctx.transform(...parent)
+    this.ctx = layer.ctx
+    try {
+      this.drawNode(scene, id, visible, stats, true)
+    } finally {
+      this.ctx = main
+    }
+    drawInnerShadows(this.layers, layer, effects.filter((e): e is ShadowEffect => e.type === 'inner-shadow'), scale)
+
+    // 2. Drop shadows, 3. the layer.
+    main.save()
+    main.globalAlpha *= node.opacity
+    const away = this.target.width + (rect.maxX - rect.minX) + 100
+    for (const e of effects) if (e.type === 'drop-shadow') drawDropShadow(main, layer, e, scale, away)
+    main.setTransform(1, 0, 0, 1, 0, 0)
+    if (node.blendMode !== 'normal') main.globalCompositeOperation = blendToComposite(node.blendMode)
+    const blur = effects.find((e) => e.type === 'layer-blur')
+    if (blur && filters) main.filter = `blur(${(blur.radius * scale) / 2}px)`
+    main.drawImage(layer.canvas as unknown as CanvasImageSource, rect.minX, rect.minY)
+    main.restore()
+    return true
   }
 
   private paintText(node: TextNode): void {
