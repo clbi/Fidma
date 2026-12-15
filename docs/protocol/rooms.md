@@ -19,9 +19,10 @@ the person is and whether they may edit:
 | Viewer | upgrade; read-only |
 | Editor | upgrade |
 
-The Origin header must match the installation's host (any localhost port in
-development mode). Until accounts exist (F-06, F-08) only development mode
-lets anyone in, as an anonymous editor.
+The request is authenticated like the API (session cookie). The Origin
+header must match the installation's host (any localhost port in
+development mode). Until the permission engine (F-08) every signed-in user
+may edit every stored file.
 
 ## Messages
 

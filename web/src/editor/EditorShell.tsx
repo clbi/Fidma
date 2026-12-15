@@ -60,12 +60,11 @@ function Layout({ fileId, openFile }: { fileId: string; openFile: FileOpener }) 
   const [selection] = useState(() => new Selection())
 
   useShortcuts([
-    ...tools.map((tool) => ({
-      id: `tool.${tool.id}`,
-      keys: tool.keys,
-      description: `${tool.label} tool`,
-      run: () => store.set({ tool: tool.id }),
-    })),
+    ...tools.flatMap((tool) =>
+      tool.keys
+        ? [{ id: `tool.${tool.id}`, keys: tool.keys, description: `${tool.label} tool`, run: () => store.set({ tool: tool.id }) }]
+        : [],
+    ),
     {
       id: 'view.toggle-ui',
       keys: 'Mod+\\',

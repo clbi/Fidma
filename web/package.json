@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@tanstack/react-router": "^1.171.0",
+    "clipper2-ts": "^3.0.0",
     "fractional-indexing": "^3.2.0",
     "openapi-fetch": "^0.17.0",
     "rbush": "^4.0.1",

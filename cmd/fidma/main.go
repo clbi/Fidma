@@ -24,6 +24,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/clbi/fidma/internal/auth"
 	"github.com/clbi/fidma/internal/buildinfo"
 	"github.com/clbi/fidma/internal/config"
 	"github.com/clbi/fidma/internal/db"
@@ -110,13 +111,26 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready chan<
 		return fmt.Errorf("database is at migration %d but this build needs %d: run `fidma migrate`", v, db.Latest())
 	}
 
+	authSvc := auth.New(cfg, pool, log)
+	if len(cfg.OIDCProviders) == 0 && !cfg.LocalAccounts && !cfg.DevMode {
+		log.Warn("no way to sign in: set FIDMA_OIDC_PROVIDERS or FIDMA_LOCAL_ACCOUNTS=true")
+	}
+	if link, err := authSvc.BootstrapAdmin(ctx); err != nil {
+		return fmt.Errorf("bootstrap admin: %w", err)
+	} else if link != "" {
+		log.Warn("the bootstrap admin has no password yet; open this one-time link within 24 hours to set it",
+			"email", cfg.BootstrapAdminEmail, "link", link)
+	}
+
 	handler := server.New(server.Deps{
-		Log:      log,
-		Ready:    pool.Ping,
-		Frontend: web.Handler(),
-		Rooms:    roomHandler(cfg, log),
-		DevMode:  cfg.DevMode,
+		Log:          log,
+		Ready:        pool.Ping,
+		Frontend:     web.Handler(),
+		Authenticate: authSvc.Middleware,
+		Rooms:        roomHandler(cfg, log, pool),
 	})
+	authSvc.Register(handler)
+	go housekeeping(ctx, log, authSvc.Cleanup)
 	srv := &http.Server{
 		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
@@ -154,21 +168,49 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready chan<
 	return nil
 }
 
-// roomHandler serves file rooms. Until accounts and permissions exist
-// (F-06, F-08) only development mode lets anyone in, and the log lives in
-// memory until D-04 stores it in Postgres.
-func roomHandler(cfg config.Config, log *slog.Logger) http.Handler {
+// roomHandler serves file rooms. Until the permission engine (F-08) every
+// signed-in user may edit every stored file. The log lives in memory until
+// D-04 stores it in Postgres.
+func roomHandler(cfg config.Config, log *slog.Logger, pool *pgxpool.Pool) http.Handler {
 	hub := room.NewHub(room.NewMemoryStore(), log)
-	authorize := room.DenyAll
 	var origins []string
 	if u, err := url.Parse(cfg.BaseURL); err == nil && u.Host != "" {
 		origins = append(origins, u.Host)
 	}
 	if cfg.DevMode {
-		authorize = room.AllowAnonymous
 		origins = append(origins, "localhost:*", "127.0.0.1:*")
 	}
+	authorize := func(r *http.Request, fileID string) (room.Access, error) {
+		p, ok := auth.PrincipalFrom(r.Context())
+		if !ok {
+			return room.Access{}, room.ErrUnauthenticated
+		}
+		if ok, err := room.FileExists(r.Context(), pool, fileID); err != nil {
+			return room.Access{}, err
+		} else if !ok {
+			return room.Access{}, room.ErrNotFound
+		}
+		return room.Access{Peer: room.Peer{UserID: p.User.ID.String(), Name: p.User.Name}, CanEdit: true}, nil
+	}
 	return hub.Handler(authorize, origins)
+}
+
+// housekeeping runs periodic cleanup until ctx ends.
+func housekeeping(ctx context.Context, log *slog.Logger, tasks ...func(context.Context) error) {
+	t := time.NewTicker(time.Hour)
+	defer t.Stop()
+	for {
+		for _, task := range tasks {
+			if err := task(ctx); err != nil && ctx.Err() == nil {
+				log.Error("housekeeping", "error", err)
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
 }
 
 // openDB connects to the database, retrying for a while so the server can

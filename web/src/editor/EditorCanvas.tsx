@@ -8,7 +8,12 @@ import { drawSelectionOverlay } from './overlay.ts'
 import { bindScene } from './scene-binding.ts'
 import type { Selection } from './selection.ts'
 import type { Shortcut } from './shortcuts.ts'
-import { SelectTool, writePatches, type ToolPointer } from './tools/select.ts'
+import { LineTool } from './tools/line.ts'
+import { SelectTool, writePatches } from './tools/select.ts'
+import { ShapeTool } from './tools/shape.ts'
+import type { CanvasTool, ToolContext, ToolPointer } from './tools/types.ts'
+import type { ToolId } from './toolbar.ts'
+import { PRESET_GAP } from './tools/frame-presets.ts'
 import { isMac } from './shortcuts.ts'
 import { cursorFor } from './cursors.ts'
 import { moveNodes, topLevel } from './transform.ts'
@@ -21,17 +26,18 @@ export interface EditorCanvasProps {
 /** Live objects of the open canvas, shared with the keyboard shortcuts. */
 interface Live {
   tool: SelectTool
+  /** The tool of the gesture in progress, if any. */
+  active: () => CanvasTool | null
   engine: CanvasEngine
   pageId: NodeId
 }
 
 /**
  * The canvas of the open file: renders the first page, and routes pointer
- * input to the active tool. Only the move and hand tools act yet; the shape
- * and text tools come with E-04 and E-05.
+ * input to the active tool. Pen, text and comment tools come later.
  */
 export function EditorCanvas({ file, selection }: EditorCanvasProps) {
-  const { store, shortcuts } = useEditor()
+  const { store, shortcuts, actions } = useEditor()
 
   const mount = useCallback(
     (host: HTMLDivElement) => {
@@ -53,7 +59,7 @@ export function EditorCanvas({ file, selection }: EditorCanvasProps) {
       const { scene } = binding
       const index = new SpatialIndex(scene)
       let engine: CanvasEngine
-      let tool: SelectTool | null = null
+      let tool: CanvasTool | null = null
       let panning = false
       try {
         engine = new CanvasEngine(sceneCanvas, {
@@ -62,15 +68,16 @@ export function EditorCanvas({ file, selection }: EditorCanvasProps) {
           overlay,
           cull: (rect, page) => index.cull(rect, page),
           drawOverlay: (ctx, viewport: Viewport) => {
-            if (!tool) return
+            const shown = active ?? chosen() ?? tool
+            if (!shown) return
             // Rulers are drawn after this, so the highlight is current.
             engine.rulerHighlight = unionRects(topLevel(scene, selection.list).map((id) => scene.worldBounds(id))) ?? undefined
             drawSelectionOverlay(ctx, viewport, {
               scene,
               selection: selection.list,
-              hover: tool.hover,
-              marquee: tool.marquee,
-              hideHandles: tool.transforming,
+              hover: shown.hover,
+              marquee: shown.marquee,
+              hideHandles: shown.transforming,
             })
           },
           input: { onPanningChange: (p) => {
@@ -87,7 +94,7 @@ export function EditorCanvas({ file, selection }: EditorCanvasProps) {
         return
       }
 
-      tool = new SelectTool({
+      const ctx: ToolContext = {
         file,
         scene,
         index,
@@ -95,14 +102,42 @@ export function EditorCanvas({ file, selection }: EditorCanvasProps) {
         pageId: () => engine.pageId,
         zoom: () => engine.viewport.zoom,
         invalidate: () => engine.invalidate(),
-      })
-      const activeTool = tool
-      const live: Live = { tool: activeTool, engine, pageId }
+        setTool: (id) => store.set({ tool: id }),
+      }
+      const select = new SelectTool(ctx)
+      const canvasTools: Partial<Record<ToolId, CanvasTool>> = {
+        move: select,
+        frame: new ShapeTool('frame', ctx),
+        rectangle: new ShapeTool('rectangle', ctx),
+        ellipse: new ShapeTool('ellipse', ctx),
+        polygon: new ShapeTool('polygon', ctx),
+        star: new ShapeTool('star', ctx),
+        line: new LineTool('line', ctx),
+        arrow: new LineTool('arrow', ctx),
+      }
+      const chosen = () => canvasTools[store.get().tool] ?? null
+      // The tool that got the pointer down keeps the gesture, even if the tool changes meanwhile.
+      let active: CanvasTool | null = null
+      tool = select
+      const live: Live = { tool: select, active: () => active, engine, pageId }
       const removeShortcuts = selectionShortcuts(file, selection, live).map((sc) => shortcuts.register(sc))
+      const detachActions = actions.attach({ addFramePreset: (preset) => {
+        const page = engine.pageId
+        const bounds = engine.pageBounds(page)
+        const center = engine.viewport.screenToWorld({ x: engine.viewport.width / 2, y: engine.viewport.height / 2 })
+        const x = bounds ? bounds.maxX + PRESET_GAP : Math.round(center.x - preset.width / 2)
+        const y = bounds ? bounds.minY : Math.round(center.y - preset.height / 2)
+        const frame = file.addNode('frame', { parentId: page }, {
+          name: preset.name, x, y, width: preset.width, height: preset.height,
+        })
+        selection.set([frame.id])
+        engine.zoomToNodes([frame.id])
+        store.set({ tool: 'move' })
+      } })
 
       const updateCursor = () => {
         const name = store.get().tool
-        host.style.cursor = panning || name === 'hand' ? 'grab' : name === 'move' ? cursorFor(activeTool.activeHandle, scene, selection.list) : 'crosshair'
+        host.style.cursor = panning || name === 'hand' ? 'grab' : name === 'move' ? cursorFor(select.activeHandle, scene, selection.list) : 'crosshair'
       }
 
       const mac = isMac()
@@ -129,8 +164,8 @@ export function EditorCanvas({ file, selection }: EditorCanvasProps) {
           handDrag = { x: e.clientX, y: e.clientY }
           return
         }
-        if (store.get().tool !== 'move') return
-        activeTool.down(pointer(e))
+        active = chosen()
+        active?.down(pointer(e))
         updateCursor()
       }
       const onMove = (e: PointerEvent) => {
@@ -139,8 +174,7 @@ export function EditorCanvas({ file, selection }: EditorCanvasProps) {
           handDrag = { x: e.clientX, y: e.clientY }
           return
         }
-        if (store.get().tool !== 'move') return
-        activeTool.move(pointer(e))
+        ;(active ?? chosen())?.move(pointer(e))
         updateCursor()
       }
       const onUp = (e: PointerEvent) => {
@@ -152,15 +186,17 @@ export function EditorCanvas({ file, selection }: EditorCanvasProps) {
           handDrag = null
           return
         }
-        if (store.get().tool !== 'move') return
-        activeTool.up(pointer(e))
+        const ending = active
+        active = null
+        ending?.up(pointer(e))
         updateCursor()
       }
       const onCancel = () => {
         handDrag = null
-        activeTool.cancel()
+        active?.cancel()
+        active = null
       }
-      const onLeave = () => activeTool.leave()
+      const onLeave = () => (active ?? chosen())?.leave()
       host.addEventListener('pointerdown', onDown)
       host.addEventListener('pointermove', onMove)
       host.addEventListener('pointerup', onUp)
@@ -179,6 +215,7 @@ export function EditorCanvas({ file, selection }: EditorCanvasProps) {
 
       return () => {
         removeShortcuts.forEach((remove) => remove())
+        detachActions()
         host.removeEventListener('pointerdown', onDown)
         host.removeEventListener('pointermove', onMove)
         host.removeEventListener('pointerup', onUp)
@@ -194,7 +231,7 @@ export function EditorCanvas({ file, selection }: EditorCanvasProps) {
         overlay.remove()
       }
     },
-    [file, selection, store, shortcuts],
+    [file, selection, store, shortcuts, actions],
   )
 
 
@@ -241,8 +278,9 @@ function selectionShortcuts(file: FileDoc, selection: Selection, l: Live): Short
       keys: 'Escape',
       description: 'Select parent, or clear the selection',
       run: () => {
-        if (l.tool.gesture !== 'idle') {
-          l.tool.cancel()
+        const active = l.active()
+        if (active && active.gesture !== 'idle') {
+          active.cancel()
           return
         }
         const scene = l.engine.scene
