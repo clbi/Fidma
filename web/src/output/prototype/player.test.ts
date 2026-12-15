@@ -33,10 +33,18 @@ function setup(extra: FidmaNode[] = [], flows: { id: string; name: string; start
 }
 
 describe('PrototypePlayer', () => {
-  test('starts on the first flow, else the top frame in the layers list', () => {
+  test('starts on the first flow, else the top left frame', () => {
     expect(setup().player.view.frameId).toBe('home')
     expect(setup([], [{ id: 'f', name: 'Flow', startNodeId: 'detail' }]).player.view.frameId).toBe('detail')
     expect(setup().player.screens()).toEqual(['home', 'detail', 'menu'])
+    const moved = setup([], [])
+    const scene = Scene.fromNodes(
+      [...['p', 'home', 'detail', 'menu'].map((id) => moved.scene.get(id)!)].map((n) =>
+        n.id === 'home' ? { ...n, x: 500 } : n.id === 'menu' ? { ...n, y: 400 } : n,
+      ),
+      ['p'],
+    )
+    expect(new PrototypePlayer(scene, 'p').screens()).toEqual(['detail', 'home', 'menu'])
   })
 
   test('navigates on click from the nearest node with a reaction and goes back', () => {

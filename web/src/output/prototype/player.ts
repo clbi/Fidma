@@ -75,16 +75,28 @@ export class PrototypePlayer {
     this.current = { frameId: start, overlays: [] }
   }
 
-  /** The screen to start on: the first flow, else the first top-level frame. */
+  /** The screen to start on: the first flow, else the top left frame. */
   defaultStart(): NodeId | null {
     const page = this.source.get(this.pageId) as PageNode | undefined
     for (const flow of page?.flows ?? []) if (this.isScreen(flow.startNodeId)) return flow.startNodeId
     return this.screens()[0] ?? null
   }
 
-  /** Top-level frames of the page, in layer order (top first, as the layers panel lists them). */
+  /**
+   * Top-level frames of the page in reading order: rows from top to bottom,
+   * left to right within a row; ties keep the layers panel order.
+   */
   screens(): NodeId[] {
-    return [...this.source.childrenOf(this.pageId)].reverse().filter((id) => this.isScreen(id))
+    const ids = [...this.source.childrenOf(this.pageId)].reverse().filter((id) => this.isScreen(id))
+    const box = (id: NodeId) => this.source.get(id) as SceneNode
+    return ids
+      .map((id, i) => ({ id, i, n: box(id) }))
+      .sort((a, b) => {
+        if (a.n.y + a.n.height <= b.n.y) return -1
+        if (b.n.y + b.n.height <= a.n.y) return 1
+        return a.n.x - b.n.x || a.i - b.i
+      })
+      .map((e) => e.id)
   }
 
   isScreen(id: NodeId): boolean {

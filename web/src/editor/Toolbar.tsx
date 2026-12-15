@@ -24,10 +24,13 @@ function syncLabel(sync: RoomState): string {
 
 export function Toolbar({
   fileName,
+  fileId,
   sync = null,
   presence,
 }: {
   fileName: string
+  /** Shows the Present button (O-04) for this file. */
+  fileId?: string
   sync?: RoomState | null
   presence?: Presence | null
 }) {
@@ -72,6 +75,16 @@ export function Toolbar({
         )}
         {presence && <Avatars presence={presence} />}
         {sync && <NotificationBell tone="dark" navigate={(link) => router.history.push(link)} />}
+        {fileId && (
+          <Link
+            to="/present/$fileId"
+            params={{ fileId }}
+            title="Present the prototype"
+            className="rounded bg-sky-600 px-2 py-1 text-xs font-medium text-white hover:bg-sky-500"
+          >
+            ▶ Present
+          </Link>
+        )}
       </div>
     </header>
   )
