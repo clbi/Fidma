@@ -708,6 +708,97 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/files/{fileId}/comments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                fileId: components["parameters"]["FileId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Comment threads of the file, newest first (viewers)
+         * @description Every thread with all its comments. Unresolved threads only, unless
+         *     `resolved` says otherwise.
+         */
+        get: operations["listCommentThreads"];
+        put?: never;
+        /** Start a thread with its first comment (commenters) */
+        post: operations["createCommentThread"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/files/{fileId}/comments/{threadId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                fileId: components["parameters"]["FileId"];
+                threadId: components["parameters"]["ThreadId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a thread and its replies (its author, or editors) */
+        delete: operations["deleteCommentThread"];
+        options?: never;
+        head?: never;
+        /**
+         * Resolve, reopen or move a thread (commenters)
+         * @description Any commenter may resolve or reopen a thread. Only the person who
+         *     started it, or an editor, may move its pin.
+         */
+        patch: operations["updateCommentThread"];
+        trace?: never;
+    };
+    "/files/{fileId}/comments/{threadId}/replies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                fileId: components["parameters"]["FileId"];
+                threadId: components["parameters"]["ThreadId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add a comment to a thread (commenters); replying reopens a resolved thread */
+        post: operations["replyToCommentThread"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/files/{fileId}/comments/{threadId}/replies/{commentId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                fileId: components["parameters"]["FileId"];
+                threadId: components["parameters"]["ThreadId"];
+                commentId: components["parameters"]["CommentId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a reply (its author, or editors); delete the thread to remove its first comment */
+        delete: operations["deleteComment"];
+        options?: never;
+        head?: never;
+        /** Change the text of one's own comment */
+        patch: operations["editComment"];
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -953,6 +1044,78 @@ export interface components {
             /** Format: date-time */
             createdAt: string;
         };
+        /**
+         * @description Where a thread's pin is: a point on a page in world units, or a
+         *     point relative to the top left corner of a node (unrotated), so the
+         *     pin moves with the node. A pin whose node is gone falls back to the
+         *     page point (x, y are kept in world units as well).
+         */
+        CommentAnchor: {
+            pageId: string;
+            x: number;
+            y: number;
+            nodeId?: string | null;
+            /** @description With nodeId, the pin's x from the node's left edge */
+            offsetX?: number;
+            /** @description With nodeId, the pin's y from the node's top edge */
+            offsetY?: number;
+        };
+        CommentBody: {
+            /** @description Plain text; mentions appear in it as @Name */
+            body: string;
+            /**
+             * @description Users mentioned in the text. People without access to the file
+             *     are dropped.
+             */
+            mentions?: string[];
+        };
+        Comment: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            threadId: string;
+            /**
+             * Format: uuid
+             * @description Null when the account was deleted
+             */
+            authorId: string | null;
+            authorName: string;
+            body: string;
+            mentions: components["schemas"]["Mention"][];
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            editedAt?: string | null;
+        };
+        Mention: {
+            /** Format: uuid */
+            userId: string;
+            name: string;
+        };
+        CommentThread: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            fileId: string;
+            /** @description The thread's number in the file, from 1, shown on its pin */
+            number?: number;
+            anchor: components["schemas"]["CommentAnchor"];
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            resolvedAt?: string | null;
+            /** Format: uuid */
+            resolvedBy?: string | null;
+            /** @description Oldest first; the first is the one that started the thread */
+            comments: components["schemas"]["Comment"][];
+        };
+        CreateCommentThreadRequest: components["schemas"]["CommentBody"] & {
+            anchor: components["schemas"]["CommentAnchor"];
+        };
+        UpdateCommentThreadRequest: {
+            resolved?: boolean;
+            anchor?: components["schemas"]["CommentAnchor"];
+        };
         FileVersion: {
             /** Format: int64 */
             id: number;
@@ -1057,6 +1220,8 @@ export interface components {
         /** @description SHA-256 of the content, in lowercase hex */
         Hash: string;
         VersionId: number;
+        ThreadId: string;
+        CommentId: string;
         Limit: number;
     };
     requestBodies: never;
@@ -2405,6 +2570,199 @@ export interface operations {
                     "application/octet-stream": string;
                 };
             };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listCommentThreads: {
+        parameters: {
+            query?: {
+                resolved?: "open" | "resolved" | "all";
+            };
+            header?: never;
+            path: {
+                fileId: components["parameters"]["FileId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommentThread"][];
+                };
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    createCommentThread: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                fileId: components["parameters"]["FileId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateCommentThreadRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommentThread"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    deleteCommentThread: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                fileId: components["parameters"]["FileId"];
+                threadId: components["parameters"]["ThreadId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateCommentThread: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                fileId: components["parameters"]["FileId"];
+                threadId: components["parameters"]["ThreadId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateCommentThreadRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommentThread"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    replyToCommentThread: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                fileId: components["parameters"]["FileId"];
+                threadId: components["parameters"]["ThreadId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CommentBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommentThread"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    deleteComment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                fileId: components["parameters"]["FileId"];
+                threadId: components["parameters"]["ThreadId"];
+                commentId: components["parameters"]["CommentId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    editComment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                fileId: components["parameters"]["FileId"];
+                threadId: components["parameters"]["ThreadId"];
+                commentId: components["parameters"]["CommentId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CommentBody"];
+            };
+        };
+        responses: {
+            /** @description Updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommentThread"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
         };
     };
