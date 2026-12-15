@@ -1,0 +1,104 @@
+# Room protocol
+
+A room is the live editing session for one file (CONTEXT.md). The server
+relays and stores Yjs updates but does not parse them (ADR 0003). Server:
+`internal/room`. Client: `web/src/doc/room.ts`. This document is a contract:
+change it in its own pull request.
+
+## Connection
+
+`GET /rooms/{fileId}` upgrades to a websocket. `fileId` is the file's UUID.
+Before the upgrade the server asks the access hook (filled in by F-08) who
+the person is and whether they may edit:
+
+| Answer | HTTP status |
+|---|---|
+| Not signed in | 401 |
+| No access | 403 |
+| No such file, or a malformed id | 404 |
+| Viewer | upgrade; read-only |
+| Editor | upgrade |
+
+The request is authenticated like the API (session cookie). The Origin
+header must match the installation's host (any localhost port in
+development mode). Until the permission engine (F-08) every signed-in user
+may edit every stored file.
+
+## Messages
+
+Every message is binary. The first byte is the type; integers are big
+endian. `seq` numbers the file's log from 1, without gaps; `ref` is a number
+the client picks to match an update with its ack.
+
+| Type | Byte | Direction | Body |
+|---|---|---|---|
+| update | 0x01 | client → server | u32 ref, Yjs update |
+| update | 0x01 | server → client | u64 seq, Yjs update |
+| awareness | 0x02 | both | y-protocols awareness update |
+| snapshot | 0x03 | client → server | u64 upTo, full Yjs state |
+| hello | 0x05 | client → server | JSON `{clientId, since}` |
+| init | 0x10 | server → client | JSON `{seed, readOnly, head, peers}` |
+| synced | 0x11 | server → client | empty |
+| compact | 0x12 | server → client | u64 upTo |
+| left | 0x13 | server → client | JSON `{clientId}` |
+| seed | 0x14 | server → client | empty |
+| ack | 0x15 | server → client | u32 ref, u64 seq |
+
+## Flow
+
+1. The client sends **hello** first, within 10 seconds: its Yjs client id
+   (so others can drop its awareness when it leaves) and `since`, the
+   newest seq it already has from this room (0 for none).
+2. The server answers **init**, then replays the log: the snapshot (as an
+   update whose seq is the snapshot's `upTo`) and every later update. When
+   `since` is at or after the snapshot, only updates after `since` are
+   sent. Then the awareness of everyone else, then **synced**.
+3. After **synced** the client sends what the server lacks as one update:
+   edits made offline, updates sent on an earlier connection without an
+   ack, and on its first sync anything restored from IndexedDB.
+4. Each client **update** is stored, with the next seq, before anything
+   else happens. Then the sender gets an **ack** and everyone else gets the
+   update with its seq, in seq order. Updates a client has no ack for when
+   its connection drops are resent after the next sync; Yjs ignores
+   duplicates.
+5. **awareness** is relayed to everyone else and kept in memory only, so
+   joiners get the current state. **left** tells the others which client id
+   to drop.
+
+## Seeding
+
+A new file has no content; exactly one editor creates it (schema version
+and first page, `FileDoc.initialize`). The first editor to join a file with
+an empty log gets `seed: true` in init. If that editor leaves before writing
+anything, another editor gets **seed**. Viewers never seed.
+
+## Compaction
+
+When more than 200 updates follow the snapshot, the server sends
+**compact** with `upTo`, the current head, to the editor whose update
+crossed the limit. That editor answers **snapshot** with its full state; it
+has applied every update up to `upTo`, so the snapshot covers them. The
+server stores it and drops the covered updates. A snapshot may also hold
+later updates; replaying them again is harmless.
+
+## Viewers and errors
+
+A viewer gets `readOnly: true`. If it sends an update the connection closes
+with 4403. Other close codes:
+
+| Code | Meaning | Client does |
+|---|---|---|
+| 1008 | No hello, or a malformed message | reconnect |
+| 1009 | Message over 8 MiB, or the file log over 64 MiB | reconnect |
+| 1011 | The log could not be loaded | reconnect with backoff |
+| 1013 | The client could not keep up | reconnect |
+| 4403 | A viewer sent an update | stays read-only |
+| 4500 | An update could not be stored; every connection to the room closes | reconnect and resend |
+
+The client reconnects with backoff (0.5 s doubling to 15 s).
+
+## Limits and scaling
+
+Rooms live in one server process; running more than one needs sticky
+routing per file. A room is dropped from memory when its last connection
+closes; the log stays in the store.

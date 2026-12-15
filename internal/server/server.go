@@ -27,6 +27,9 @@ type Deps struct {
 	// Authenticate identifies the user of API and sign-in requests (the
 	// auth service's middleware). Nil leaves every request anonymous.
 	Authenticate func(http.Handler) http.Handler
+	// Rooms serves the live editing websocket of a file (internal/room),
+	// at GET /rooms/{fileId}, behind Authenticate. Nil leaves the route out.
+	Rooms http.Handler
 }
 
 // Server is Fidma's HTTP handler.
@@ -54,6 +57,9 @@ func New(deps Deps) *Server {
 	s.mux.HandleFunc("GET /healthz", s.healthz)
 	s.mux.HandleFunc("GET /readyz", s.readyz)
 	s.mux.Handle("/api/", deps.Authenticate(http.HandlerFunc(s.serveAPI)))
+	if deps.Rooms != nil {
+		s.mux.Handle("GET /rooms/{fileId}", deps.Authenticate(deps.Rooms))
+	}
 	s.mux.Handle("/", deps.Frontend)
 
 	// API routes, as described in internal/apispec/openapi.yaml.

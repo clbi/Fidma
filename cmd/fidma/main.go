@@ -16,6 +16,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"syscall"
@@ -27,6 +28,7 @@ import (
 	"github.com/clbi/fidma/internal/buildinfo"
 	"github.com/clbi/fidma/internal/config"
 	"github.com/clbi/fidma/internal/db"
+	"github.com/clbi/fidma/internal/room"
 	"github.com/clbi/fidma/internal/server"
 	"github.com/clbi/fidma/internal/web"
 	"github.com/clbi/fidma/internal/workspace"
@@ -126,6 +128,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready chan<
 		Ready:        pool.Ping,
 		Frontend:     web.Handler(),
 		Authenticate: authSvc.Middleware,
+		Rooms:        roomHandler(cfg, log, pool),
 	})
 	authSvc.Register(handler)
 	workspace.New(pool, log).Register(handler)
@@ -165,6 +168,33 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready chan<
 	}
 	log.Info("stopped")
 	return nil
+}
+
+// roomHandler serves file rooms. Until the permission engine (F-08) every
+// signed-in user may edit every stored file. The log lives in memory until
+// D-04 stores it in Postgres.
+func roomHandler(cfg config.Config, log *slog.Logger, pool *pgxpool.Pool) http.Handler {
+	hub := room.NewHub(room.NewMemoryStore(), log)
+	var origins []string
+	if u, err := url.Parse(cfg.BaseURL); err == nil && u.Host != "" {
+		origins = append(origins, u.Host)
+	}
+	if cfg.DevMode {
+		origins = append(origins, "localhost:*", "127.0.0.1:*")
+	}
+	authorize := func(r *http.Request, fileID string) (room.Access, error) {
+		p, ok := auth.PrincipalFrom(r.Context())
+		if !ok {
+			return room.Access{}, room.ErrUnauthenticated
+		}
+		if ok, err := room.FileExists(r.Context(), pool, fileID); err != nil {
+			return room.Access{}, err
+		} else if !ok {
+			return room.Access{}, room.ErrNotFound
+		}
+		return room.Access{Peer: room.Peer{UserID: p.User.ID.String(), Name: p.User.Name}, CanEdit: true}, nil
+	}
+	return hub.Handler(authorize, origins)
 }
 
 // housekeeping runs periodic cleanup until ctx ends.
