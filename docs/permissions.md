@@ -20,8 +20,9 @@ owners everywhere. Whoever creates a team, project or file owns it.
 - Anyone may remove their own role; inherited roles stay.
 - A **share link** gives viewer or commenter access on one file to anyone
   who opens it while signed in. Opening it never lowers a role someone has.
-  Revoking a link stops new people from using it; roles it already gave
-  stay until removed.
+  A link expires after 24 hours unless its creator picks another time
+  (or none). Revoking a link, or its expiry, stops new people from using
+  it; roles it already gave stay until removed.
 - Trashed files and files of trashed projects give no access until they
   are restored.
 
