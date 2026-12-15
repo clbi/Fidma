@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import type { FileDoc, NodePatch } from '../doc/file.ts'
 import type { BlendMode, CornerRadii, Effect, FidmaNode, NodeId, Paint, StrokeAlign } from '../doc/schema.ts'
 import { useEditor } from './hooks.ts'
@@ -23,11 +23,11 @@ import {
 } from './properties.ts'
 import { PathPanel } from './PathPanel.tsx'
 import { TextPanel } from './TextPanel.tsx'
+import { useFileChanges } from './use-doc.ts'
 
 /** The selected nodes, re-read when the file changes. */
 function useNodes(file: FileDoc, ids: readonly NodeId[]): FidmaNode[] {
-  const [, setTick] = useState(0)
-  useEffect(() => file.onChange(() => setTick((t) => t + 1)), [file])
+  useFileChanges(file)
   return ids.map((id) => file.node(id)).filter((n): n is FidmaNode => n !== undefined && n !== null && n.type !== 'page')
 }
 

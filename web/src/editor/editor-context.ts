@@ -5,6 +5,7 @@ import type { ListType, NodeId, TextAlign, TextStyle } from '../doc/schema.ts'
 import type { FramePreset } from './tools/frame-presets.ts'
 import type { BooleanOperation } from '../canvas'
 import type { Alignment, PlacementField } from './properties.ts'
+import type { DropTarget } from './layers.ts'
 
 export interface CanvasActions {
   addFramePreset: (preset: FramePreset) => void
@@ -18,6 +19,7 @@ export interface CanvasActions {
   align: (align: Alignment) => void
   distribute: (axis: 'horizontal' | 'vertical') => void
   setPlacement: (key: PlacementField, value: number, opts: { keepRatio?: boolean }) => void
+  moveLayers: (ids: readonly NodeId[], target: DropTarget) => boolean
 }
 
 /** Commands the open canvas offers to panels. They do nothing while no canvas is mounted. */
@@ -74,6 +76,11 @@ export class EditorActions {
   /** Spaces three or more selected layers evenly. */
   distribute(axis: 'horizontal' | 'vertical'): void {
     this.canvas?.distribute(axis)
+  }
+
+  /** Moves layers in the tree (layers panel), keeping them in place on the canvas. */
+  moveLayers(ids: readonly NodeId[], target: DropTarget): boolean {
+    return this.canvas?.moveLayers(ids, target) ?? false
   }
 
   /** Sets X, Y, width, height or rotation of the selection. */

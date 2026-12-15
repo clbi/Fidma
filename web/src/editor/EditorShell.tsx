@@ -77,7 +77,7 @@ function Layout({ fileId, openFile }: { fileId: string; openFile: FileOpener }) 
     <div className="flex h-screen flex-col overflow-hidden bg-slate-100 text-slate-900">
       {showUI && <Toolbar fileName={fileId} />}
       <div className="flex min-h-0 flex-1">
-        {showUI && <LeftPanel />}
+        {showUI && <LeftPanel file={loaded.status === 'ready' ? loaded.file : null} selection={selection} />}
         {loaded.status === 'ready' ? (
           <EditorCanvas file={loaded.file} selection={selection} />
         ) : (
