@@ -82,6 +82,12 @@ backup every day at `FIDMA_BACKUP_HOUR` (UTC, default 2), keeping
 `FIDMA_BACKUP_KEEP` (7). `fidma backup run|list|restore` works from the
 command line; see [Backups](docs/backup.md).
 
+Email notifications (mentions, replies, shares) need an SMTP server:
+`FIDMA_SMTP_HOST`, `FIDMA_SMTP_FROM` (such as `Fidma <fidma@example.com>`),
+`FIDMA_SMTP_PORT` (587), `FIDMA_SMTP_TLS` (`starttls`, `tls` or `none`) and,
+if the server wants them, `FIDMA_SMTP_USERNAME` and `FIDMA_SMTP_PASSWORD`.
+Without `FIDMA_SMTP_HOST` notifications are shown in the app only.
+
 `/healthz` answers while the process runs; `/readyz` also checks the
 database and fails while the server shuts down.
 

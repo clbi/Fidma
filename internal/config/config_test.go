@@ -209,3 +209,25 @@ func TestLoadBackup(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadSMTP(t *testing.T) {
+	c, err := Load(env(map[string]string{"FIDMA_DATABASE_URL": "x"}))
+	if err != nil || c.SMTP.Host != "" || c.SMTP.Port != 587 || c.SMTP.TLS != "starttls" {
+		t.Fatalf("defaults: %+v %v", c.SMTP, err)
+	}
+	c, err = Load(env(map[string]string{"FIDMA_DATABASE_URL": "x", "FIDMA_SMTP_HOST": "mail.example.com", "FIDMA_SMTP_PORT": "465",
+		"FIDMA_SMTP_TLS": "TLS", "FIDMA_SMTP_FROM": "Fidma <f@example.com>", "FIDMA_SMTP_USERNAME": "u", "FIDMA_SMTP_PASSWORD": "p"}))
+	if err != nil || c.SMTP.Host != "mail.example.com" || c.SMTP.Port != 465 || c.SMTP.TLS != "tls" || c.SMTP.Username != "u" {
+		t.Fatalf("set: %+v %v", c.SMTP, err)
+	}
+	for _, bad := range []map[string]string{
+		{"FIDMA_SMTP_HOST": "mail.example.com"},
+		{"FIDMA_SMTP_PORT": "0"},
+		{"FIDMA_SMTP_TLS": "ssl3"},
+	} {
+		bad["FIDMA_DATABASE_URL"] = "x"
+		if _, err := Load(env(bad)); err == nil {
+			t.Errorf("%v: no error", bad)
+		}
+	}
+}

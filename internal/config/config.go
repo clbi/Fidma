@@ -59,6 +59,21 @@ type Config struct {
 	// Backup configures scheduled encrypted backups; off when Target is
 	// empty.
 	Backup Backup
+
+	// SMTP sends notification email (K-03); off when Host is empty.
+	SMTP SMTP
+}
+
+// SMTP configures outgoing email.
+type SMTP struct {
+	Host     string
+	Port     int
+	Username string
+	Password string
+	// From is the sender address, for example "Fidma <fidma@example.com>".
+	From string
+	// TLS is starttls (default), tls (implicit, usually port 465) or none.
+	TLS string
 }
 
 // Backup configures scheduled encrypted backups (ADR 0004).
@@ -167,6 +182,9 @@ func load(getenv func(string) string) (Config, error) {
 		return c, err
 	}
 	if err := loadBackup(&c, getenv); err != nil {
+		return c, err
+	}
+	if err := loadSMTP(&c, getenv); err != nil {
 		return c, err
 	}
 
@@ -321,6 +339,31 @@ func loadAssets(c *Config, getenv func(string) string) error {
 		}
 		*l.dst = mb << 20
 	}
+	return nil
+}
+
+// loadSMTP reads FIDMA_SMTP_*.
+func loadSMTP(c *Config, getenv func(string) string) error {
+	m := SMTP{
+		Host:     strings.TrimSpace(getenv("FIDMA_SMTP_HOST")),
+		Username: getenv("FIDMA_SMTP_USERNAME"),
+		Password: getenv("FIDMA_SMTP_PASSWORD"),
+		From:     strings.TrimSpace(getenv("FIDMA_SMTP_FROM")),
+		TLS:      strings.ToLower(valueOr(strings.TrimSpace(getenv("FIDMA_SMTP_TLS")), "starttls")),
+	}
+	var err error
+	if m.Port, err = strconv.Atoi(valueOr(getenv("FIDMA_SMTP_PORT"), "587")); err != nil || m.Port < 1 || m.Port > 65535 {
+		return fmt.Errorf("FIDMA_SMTP_PORT must be 1 to 65535")
+	}
+	switch m.TLS {
+	case "starttls", "tls", "none":
+	default:
+		return fmt.Errorf("FIDMA_SMTP_TLS must be starttls, tls or none")
+	}
+	if m.Host != "" && m.From == "" {
+		return fmt.Errorf("FIDMA_SMTP_HOST needs FIDMA_SMTP_FROM")
+	}
+	c.SMTP = m
 	return nil
 }
 
