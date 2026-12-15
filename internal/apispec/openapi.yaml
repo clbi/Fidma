@@ -43,6 +43,7 @@ tags:
   - name: admin
   - name: versions
   - name: comments
+  - name: notifications
 
 paths:
   /meta:
@@ -1090,6 +1091,77 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
 
+  /notifications:
+    get:
+      tags: [notifications]
+      operationId: listNotifications
+      summary: The caller's notifications, newest first, with the unread count
+      description: |
+        People are notified when they are mentioned in a comment, when
+        someone replies in a thread they started or wrote in, and when
+        someone gives them a role on a team, project or file. A mention
+        wins over a reply for the same comment.
+      x-fidma-ticket: K-03
+      x-fidma-planned: true
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NotificationList" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /notifications/read:
+    post:
+      tags: [notifications]
+      operationId: markNotificationsRead
+      summary: Mark some or all of the caller's notifications read
+      x-fidma-ticket: K-03
+      x-fidma-planned: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MarkNotificationsReadRequest" }
+      responses:
+        "204": { description: Marked }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /notifications/settings:
+    get:
+      tags: [notifications]
+      operationId: getNotificationSettings
+      summary: Whether the caller gets notifications by email
+      x-fidma-ticket: K-03
+      x-fidma-planned: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NotificationSettings" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    put:
+      tags: [notifications]
+      operationId: setNotificationSettings
+      summary: Turn email notifications on or off for the caller
+      x-fidma-ticket: K-03
+      x-fidma-planned: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateNotificationSettingsRequest" }
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NotificationSettings" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
 components:
   securitySchemes:
     session:
@@ -1563,6 +1635,71 @@ components:
       properties:
         resolved: { type: boolean }
         anchor: { $ref: "#/components/schemas/CommentAnchor" }
+    Notification:
+      type: object
+      required: [id, kind, createdAt, resource, resourceId, resourceName, excerpt, link]
+      properties:
+        id: { type: string, format: uuid }
+        kind:
+          type: string
+          enum: [mention, reply, share]
+        createdAt: { type: string, format: date-time }
+        readAt: { type: [string, "null"], format: date-time }
+        actorId: { type: [string, "null"], format: uuid, description: Who did it; null when the account is gone }
+        actorName: { type: string }
+        resource:
+          type: string
+          enum: [teams, projects, files]
+          description: What it is about; always files for mentions and replies
+        resourceId: { type: string, format: uuid }
+        resourceName: { type: string }
+        threadId: { type: [string, "null"], format: uuid }
+        commentId: { type: [string, "null"], format: uuid }
+        role:
+          description: For shares, the role given
+          oneOf:
+            - $ref: "#/components/schemas/Role"
+            - type: "null"
+        excerpt:
+          type: string
+          description: The start of the comment (at most 200 characters); empty for shares
+        link:
+          type: string
+          description: Path in the app to open, e.g. /file/{id}?comment={threadId}
+    NotificationList:
+      type: object
+      required: [unread, items]
+      properties:
+        unread:
+          type: integer
+          description: Unread notifications in all, not only in items
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Notification" }
+    MarkNotificationsReadRequest:
+      type: object
+      description: Either ids, or all set to true
+      properties:
+        ids:
+          type: array
+          maxItems: 200
+          items: { type: string, format: uuid }
+        all: { type: boolean }
+    NotificationSettings:
+      type: object
+      required: [email, emailAvailable]
+      properties:
+        email:
+          type: boolean
+          description: Unread notifications are emailed after a few minutes
+        emailAvailable:
+          type: boolean
+          description: The installation can send email (SMTP is configured)
+    UpdateNotificationSettingsRequest:
+      type: object
+      required: [email]
+      properties:
+        email: { type: boolean }
     FileVersion:
       type: object
       required: [id, fileId, kind, name, upToSeq, createdAt]
