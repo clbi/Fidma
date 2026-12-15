@@ -6,6 +6,8 @@
  */
 import type { NodeId } from '../doc/schema'
 import { Canvas2DRenderer } from './canvas2d'
+import { FontLoader } from './fonts'
+import { ImageCache } from './images'
 import { attachViewportInput, type ViewportInputOptions } from './input'
 import { unionRects, type Rect } from './math'
 import type { Renderer, RenderStats } from './renderer'
@@ -16,8 +18,10 @@ import { Viewport } from './viewport'
 export interface CanvasEngineOptions {
   scene: Scene
   pageId: NodeId
-  /** Defaults to a Canvas2DRenderer on the canvas. */
+  /** Defaults to a Canvas2DRenderer on the canvas, with image and font loading. */
   renderer?: Renderer
+  /** URL of an image asset by content hash (F-09), for the default renderer's image fills. */
+  assetUrl?: (assetHash: string) => string
   viewport?: Viewport
   /** A canvas stacked above the scene canvas for rulers; none means no rulers. */
   overlay?: HTMLCanvasElement
@@ -48,7 +52,16 @@ export class CanvasEngine {
     this.scene = options.scene
     this._pageId = options.pageId
     this.viewport = options.viewport ?? new Viewport()
-    this.renderer = options.renderer ?? new Canvas2DRenderer(canvas)
+    if (options.renderer) this.renderer = options.renderer
+    else {
+      const renderer = new Canvas2DRenderer(canvas)
+      renderer.fonts = new FontLoader(() => {
+        renderer.clearTextCache()
+        this.invalidate()
+      })
+      if (options.assetUrl) renderer.images = new ImageCache(options.assetUrl, () => this.invalidate())
+      this.renderer = renderer
+    }
 
     this.cleanups.push(this.scene.subscribe(() => this.invalidate()))
     this.cleanups.push(this.viewport.subscribe(() => this.invalidate()))
