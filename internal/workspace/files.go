@@ -140,6 +140,9 @@ func (s *Service) insertFile(c *call, projectID uuid.UUID, name string, from *db
 			if err := q.CopyFileThumbnail(c.ctx(), dbq.CopyFileThumbnailParams{FromFile: from.ID, ToFile: id}); err != nil {
 				return err
 			}
+			if err := q.CopyFileAssets(c.ctx(), dbq.CopyFileAssetsParams{FromFile: from.ID, ToFile: id}); err != nil {
+				return err
+			}
 			action, details["from"] = "file.duplicate", from.ID
 		}
 		return s.audit(c.ctx(), tx, c, action, "file", id, details)

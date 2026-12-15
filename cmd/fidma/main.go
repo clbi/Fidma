@@ -22,8 +22,11 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/clbi/fidma/internal/access"
+	"github.com/clbi/fidma/internal/assets"
 	"github.com/clbi/fidma/internal/auth"
 	"github.com/clbi/fidma/internal/buildinfo"
 	"github.com/clbi/fidma/internal/config"
@@ -132,7 +135,12 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready chan<
 	})
 	authSvc.Register(handler)
 	workspace.New(pool, log, cfg.BaseURL).Register(handler)
-	go housekeeping(ctx, log, authSvc.Cleanup)
+	assetSvc, err := newAssets(cfg, pool, log)
+	if err != nil {
+		return err
+	}
+	assetSvc.Register(handler)
+	go housekeeping(ctx, log, authSvc.Cleanup, assetSvc.Cleanup)
 	srv := &http.Server{
 		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
@@ -170,9 +178,10 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready chan<
 	return nil
 }
 
-// roomHandler serves file rooms. Until the permission engine (F-08) every
-// signed-in user may edit every stored file. The log lives in memory until
-// D-04 stores it in Postgres.
+// roomHandler serves file rooms. Access follows the file's role
+// (workspace.FileRole): no role looks like a missing file, viewers and
+// commenters join read-only. The log lives in memory until D-04 stores it in
+// Postgres.
 func roomHandler(cfg config.Config, log *slog.Logger, pool *pgxpool.Pool) http.Handler {
 	hub := room.NewHub(room.NewMemoryStore(), log)
 	var origins []string
@@ -187,14 +196,40 @@ func roomHandler(cfg config.Config, log *slog.Logger, pool *pgxpool.Pool) http.H
 		if !ok {
 			return room.Access{}, room.ErrUnauthenticated
 		}
-		if ok, err := room.FileExists(r.Context(), pool, fileID); err != nil {
-			return room.Access{}, err
-		} else if !ok {
+		id, err := uuid.Parse(fileID)
+		if err != nil {
 			return room.Access{}, room.ErrNotFound
 		}
-		return room.Access{Peer: room.Peer{UserID: p.User.ID.String(), Name: p.User.Name}, CanEdit: true}, nil
+		role, err := workspace.FileRole(r.Context(), pool, p.User.ID, p.User.IsAdmin, id)
+		if err != nil {
+			return room.Access{}, err
+		}
+		if role == access.None {
+			return room.Access{}, room.ErrNotFound
+		}
+		return room.Access{
+			Peer:    room.Peer{UserID: p.User.ID.String(), Name: p.User.Name},
+			CanEdit: role.Can(access.Editor),
+		}, nil
 	}
 	return hub.Handler(authorize, origins)
+}
+
+// newAssets sets up image and font storage.
+func newAssets(cfg config.Config, pool *pgxpool.Pool, log *slog.Logger) (*assets.Service, error) {
+	var s3 *assets.S3
+	if cfg.S3.Bucket != "" {
+		var err error
+		s3, err = assets.NewS3(assets.S3Config(cfg.S3))
+		if err != nil {
+			return nil, err
+		}
+	}
+	stores, err := assets.NewStores(cfg.AssetStorage, s3)
+	if err != nil {
+		return nil, err
+	}
+	return assets.New(pool, log, stores, assets.Limits{Image: cfg.MaxImageBytes, Font: cfg.MaxFontBytes}), nil
 }
 
 // housekeeping runs periodic cleanup until ctx ends.
