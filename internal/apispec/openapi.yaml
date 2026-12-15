@@ -588,7 +588,6 @@ paths:
       operationId: listMembers
       summary: People with a role on a team, project or file, inherited roles included
       x-fidma-ticket: F-08
-      x-fidma-planned: true
       responses:
         "200":
           description: OK
@@ -608,7 +607,6 @@ paths:
       operationId: setMember
       summary: Give a person a role here (owners; editors may add viewers and commenters)
       x-fidma-ticket: F-08
-      x-fidma-planned: true
       requestBody:
         required: true
         content:
@@ -628,7 +626,6 @@ paths:
       operationId: removeMember
       summary: Remove a person's role here (inherited roles stay)
       x-fidma-ticket: F-08
-      x-fidma-planned: true
       responses:
         "204": { description: Removed }
         "403": { $ref: "#/components/responses/Forbidden" }
@@ -641,7 +638,6 @@ paths:
       tags: [access]
       operationId: listShareLinks
       x-fidma-ticket: F-08
-      x-fidma-planned: true
       responses:
         "200":
           description: OK
@@ -656,7 +652,6 @@ paths:
       operationId: createShareLink
       summary: Create a link that gives anyone signed in view or comment access
       x-fidma-ticket: F-08
-      x-fidma-planned: true
       requestBody:
         required: true
         content:
@@ -680,7 +675,6 @@ paths:
       tags: [access]
       operationId: revokeShareLink
       x-fidma-ticket: F-08
-      x-fidma-planned: true
       responses:
         "204": { description: Revoked }
         "403": { $ref: "#/components/responses/Forbidden" }
@@ -696,7 +690,6 @@ paths:
       operationId: redeemShareLink
       summary: Open a share link; grants the link's role on the file to the caller
       x-fidma-ticket: F-08
-      x-fidma-planned: true
       responses:
         "200":
           description: The file, with the caller's role

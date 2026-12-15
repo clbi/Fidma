@@ -79,3 +79,4 @@ Deploying: [Fly.io demo](docs/deploy/fly.md), [Supabase Postgres](docs/deploy/su
 - [Backlog and parallel work plan](docs/backlog.md)
 - [Architecture decisions](docs/adr/README.md)
 - [Glossary](CONTEXT.md)
+- [Permissions](docs/permissions.md)

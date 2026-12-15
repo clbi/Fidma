@@ -35,13 +35,15 @@ const MaxThumbnail = 512 << 10
 
 // Service serves the workspace API.
 type Service struct {
-	pool *pgxpool.Pool
-	log  *slog.Logger
+	pool    *pgxpool.Pool
+	log     *slog.Logger
+	baseURL string
 }
 
-// New returns the service.
-func New(pool *pgxpool.Pool, log *slog.Logger) *Service {
-	return &Service{pool: pool, log: log}
+// New returns the service. baseURL is the installation's public URL, for
+// share links.
+func New(pool *pgxpool.Pool, log *slog.Logger, baseURL string) *Service {
+	return &Service{pool: pool, log: log, baseURL: baseURL}
 }
 
 // Router is where the service registers its routes (server.Server).
@@ -77,6 +79,14 @@ func (s *Service) Register(r Router) {
 	r.HandleAPI("POST /api/v1/files/{fileId}/restore", s.restoreFile)
 	r.HandleAPI("GET /api/v1/files/{fileId}/thumbnail", s.getThumbnail)
 	r.HandleAPI("PUT /api/v1/files/{fileId}/thumbnail", s.putThumbnail)
+
+	r.HandleAPI("GET /api/v1/{resource}/{resourceId}/members", s.listMembers)
+	r.HandleAPI("PUT /api/v1/{resource}/{resourceId}/members/{userId}", s.setMember)
+	r.HandleAPI("DELETE /api/v1/{resource}/{resourceId}/members/{userId}", s.removeMember)
+	r.HandleAPI("GET /api/v1/files/{fileId}/share-links", s.listShareLinks)
+	r.HandleAPI("POST /api/v1/files/{fileId}/share-links", s.createShareLink)
+	r.HandleAPI("DELETE /api/v1/share-links/{shareLinkId}", s.revokeShareLink)
+	r.HandleAPI("POST /api/v1/share/{token}", s.redeemShareLink)
 }
 
 // call is one authenticated request.
