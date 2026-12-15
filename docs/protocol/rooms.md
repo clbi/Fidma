@@ -97,6 +97,17 @@ with 4403. Other close codes:
 
 The client reconnects with backoff (0.5 s doubling to 15 s).
 
+## Storage (D-04)
+
+The log is in Postgres (`room.PGStore`). An update is a row in
+`file_updates` with its seq, committed before the ack; the primary key
+`(file_id, seq)` refuses a seq twice. A compaction inserts a `compaction`
+row in `file_snapshots` and, in the same transaction, deletes the updates
+and older compaction snapshots it covers. Loading a file reads the latest
+compaction snapshot and the updates after it in one repeatable-read
+transaction. `files.edited_at` is moved forward at most once a minute while
+a file is edited.
+
 ## Limits and scaling
 
 Rooms live in one server process; running more than one needs sticky
