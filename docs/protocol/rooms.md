@@ -40,12 +40,13 @@ the client picks to match an update with its ack.
 | awareness | 0x02 | both | y-protocols awareness update |
 | snapshot | 0x03 | client → server | u64 upTo, full Yjs state |
 | hello | 0x05 | client → server | JSON `{clientId, since}` |
-| init | 0x10 | server → client | JSON `{seed, readOnly, head, peers}` |
+| init | 0x10 | server → client | JSON `{seed, readOnly, head, you, peers}` |
 | synced | 0x11 | server → client | empty |
 | compact | 0x12 | server → client | u64 upTo |
 | left | 0x13 | server → client | JSON `{clientId}` |
 | seed | 0x14 | server → client | empty |
 | ack | 0x15 | server → client | u32 ref, u64 seq |
+| joined | 0x16 | server → client | JSON `{clientId, userId, name}` |
 
 ## Flow
 
@@ -67,6 +68,35 @@ the client picks to match an update with its ack.
 5. **awareness** is relayed to everyone else and kept in memory only, so
    joiners get the current state. **left** tells the others which client id
    to drop.
+
+## People (K-01)
+
+The server, not the client, says who is behind a connection. A person is
+`{clientId, userId, name}`: the Yjs client id from hello, and the user the
+session belongs to. In **init**, `you` is the joining connection and
+`peers` the connections already in the room. When someone joins, everyone
+else gets **joined** with that person (before the joiner's init, so a
+joined may name a client whose awareness has not arrived yet). **left**
+ends a person. The same user may be in the room on several connections.
+
+Clients show names and avatars from these messages, never from awareness,
+which the client writes itself. A connection speaks only for its own
+client: the server relays and keeps only the awareness entries whose client
+id is the one from its hello, drops the others, and closes the connection
+with 1008 when the awareness update cannot be decoded (lib0 encoding: a
+varuint count, then per entry a varuint client id, a varuint clock and the
+state as a varuint-length string). A client sends only its own entry.
+
+The awareness state a client sets is a JSON object; every field is
+optional:
+
+| Field | Meaning |
+|---|---|
+| `page` | Id of the page the person is on |
+| `cursor` | `{x, y}` in world units on that page, or null when the pointer is off the canvas |
+| `selection` | Ids of the selected nodes |
+| `viewport` | `{x, y, width, height}`, the world rectangle the person sees, for following |
+| `color` | The person's colour as `#rrggbb`, picked by the client |
 
 ## Seeding
 

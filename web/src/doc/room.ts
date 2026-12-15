@@ -23,6 +23,7 @@ export const MSG = {
   left: 0x13,
   seed: 0x14,
   ack: 0x15,
+  joined: 0x16,
 } as const
 
 /** Close codes the server uses beyond the standard ones. */
@@ -33,7 +34,10 @@ export const CLOSE = {
 
 export type RoomStatus = 'connecting' | 'syncing' | 'synced' | 'offline' | 'closed'
 
+/** A connection to the room as the server names it (not as its awareness claims). */
 export interface RoomPeer {
+  /** Yjs client id; the key of this connection's awareness state. */
+  clientId: number
   userId: string
   name: string
 }
@@ -69,7 +73,9 @@ export interface RoomState {
   readOnly: boolean
   /** Local updates sent or waiting to be sent, not yet stored by the server. */
   pending: number
-  /** People connected to the room when this client joined. */
+  /** This connection, as the server knows it; null before the first init. */
+  you: RoomPeer | null
+  /** The other connections to the room, in the order they joined. */
   peers: RoomPeer[]
 }
 
@@ -124,7 +130,7 @@ export class RoomClient {
   private readonly maxDelay: number
 
   private socket: RoomSocket | null = null
-  private state: RoomState = { status: 'closed', readOnly: false, pending: 0, peers: [] }
+  private state: RoomState = { status: 'closed', readOnly: false, pending: 0, you: null, peers: [] }
   private readonly listeners = new Set<(state: RoomState) => void>()
   private retryTimer: ReturnType<typeof setTimeout> | null = null
   private delay: number
@@ -255,8 +261,11 @@ export class RoomClient {
     origin: unknown,
   ) => {
     if (origin === this || this.state.status !== 'synced') return
-    const changed = [...added, ...updated, ...removed]
-    this.send(frame(MSG.awareness, awarenessProtocol.encodeAwarenessUpdate(this.awareness, changed)))
+    // Only this client's own state goes out; others' states that time out
+    // here are dropped locally (the server relays only one's own anyway).
+    const own = this.file.ydoc.clientID
+    if (![...added, ...updated, ...removed].includes(own)) return
+    this.send(frame(MSG.awareness, awarenessProtocol.encodeAwarenessUpdate(this.awareness, [own])))
   }
 
   private onMessage(socket: RoomSocket, data: Uint8Array): void {
@@ -264,9 +273,19 @@ export class RoomClient {
     const body = data.subarray(1)
     switch (data[0]) {
       case MSG.init: {
-        const init = JSON.parse(decoder.decode(body)) as { seed: boolean; readOnly: boolean; peers: RoomPeer[] }
+        const init = JSON.parse(decoder.decode(body)) as {
+          seed: boolean
+          readOnly: boolean
+          you?: RoomPeer
+          peers?: RoomPeer[]
+        }
         this.seed = init.seed
-        this.setState({ readOnly: init.readOnly, peers: init.peers ?? [] })
+        this.setState({ readOnly: init.readOnly, you: init.you ?? null, peers: init.peers ?? [] })
+        break
+      }
+      case MSG.joined: {
+        const peer = JSON.parse(decoder.decode(body)) as RoomPeer
+        this.setState({ peers: [...this.state.peers.filter((p) => p.clientId !== peer.clientId), peer] })
         break
       }
       case MSG.update: {
@@ -308,6 +327,7 @@ export class RoomClient {
       case MSG.left: {
         const { clientId } = JSON.parse(decoder.decode(body)) as { clientId: number }
         awarenessProtocol.removeAwarenessStates(this.awareness, [clientId], this)
+        this.setState({ peers: this.state.peers.filter((p) => p.clientId !== clientId) })
         break
       }
     }
@@ -347,7 +367,7 @@ export class RoomClient {
     const others = [...this.awareness.getStates().keys()].filter((id) => id !== this.file.ydoc.clientID)
     awarenessProtocol.removeAwarenessStates(this.awareness, others, this)
     if (this.destroyed) return
-    this.setState({ status: 'offline' })
+    this.setState({ status: 'offline', peers: [] })
     this.retryTimer = setTimeout(() => {
       this.retryTimer = null
       this.connect()
