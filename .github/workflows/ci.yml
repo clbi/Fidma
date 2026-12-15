@@ -24,6 +24,8 @@ jobs:
       - run: npm ci
       - name: API client matches openapi.yaml
         run: npm run gen:api && git diff --exit-code src/api/schema.gen.ts
+      - name: Server document bundle matches web/src
+        run: npm run build:docjs && git diff --exit-code ../internal/docjs/docjs.js
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test

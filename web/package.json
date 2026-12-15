@@ -9,7 +9,8 @@
     "lint": "oxlint",
     "test": "vitest run",
     "typecheck": "tsc -b",
-    "gen:api": "npx -y openapi-typescript@7.13.0 ../internal/apispec/openapi.yaml -o src/api/schema.gen.ts"
+    "gen:api": "npx -y openapi-typescript@7.13.0 ../internal/apispec/openapi.yaml -o src/api/schema.gen.ts",
+    "build:docjs": "rolldown src/server/docjs.ts --format iife --name Docjs --minify --file ../internal/docjs/docjs.js"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.108.7",
@@ -36,6 +37,7 @@
     "fake-indexeddb": "^6.2.9",
     "jsdom": "^31.0.1",
     "oxlint": "^1.94.0",
+    "rolldown": "1.5.0",
     "tailwindcss": "^4.3.5",
     "typescript": "~7.0.2",
     "vite": "^8.4.0",
