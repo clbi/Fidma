@@ -42,6 +42,7 @@ tags:
   - name: assets
   - name: admin
   - name: versions
+  - name: comments
 
 paths:
   /meta:
@@ -950,6 +951,152 @@ paths:
               schema: { type: string, format: binary }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /files/{fileId}/comments:
+    parameters:
+      - $ref: "#/components/parameters/FileId"
+    get:
+      tags: [comments]
+      operationId: listCommentThreads
+      summary: Comment threads of the file, newest first (viewers)
+      description: |
+        Every thread with all its comments. Unresolved threads only, unless
+        `resolved` says otherwise.
+      x-fidma-ticket: K-02
+      x-fidma-planned: true
+      parameters:
+        - name: resolved
+          in: query
+          schema:
+            type: string
+            enum: [open, resolved, all]
+            default: open
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/CommentThread" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      tags: [comments]
+      operationId: createCommentThread
+      summary: Start a thread with its first comment (commenters)
+      x-fidma-ticket: K-02
+      x-fidma-planned: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateCommentThreadRequest" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CommentThread" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /files/{fileId}/comments/{threadId}:
+    parameters:
+      - $ref: "#/components/parameters/FileId"
+      - $ref: "#/components/parameters/ThreadId"
+    patch:
+      tags: [comments]
+      operationId: updateCommentThread
+      summary: Resolve, reopen or move a thread (commenters)
+      description: |
+        Any commenter may resolve or reopen a thread. Only the person who
+        started it, or an editor, may move its pin.
+      x-fidma-ticket: K-02
+      x-fidma-planned: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateCommentThreadRequest" }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CommentThread" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [comments]
+      operationId: deleteCommentThread
+      summary: Delete a thread and its replies (its author, or editors)
+      x-fidma-ticket: K-02
+      x-fidma-planned: true
+      responses:
+        "204": { description: Deleted }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /files/{fileId}/comments/{threadId}/replies:
+    parameters:
+      - $ref: "#/components/parameters/FileId"
+      - $ref: "#/components/parameters/ThreadId"
+    post:
+      tags: [comments]
+      operationId: replyToCommentThread
+      summary: Add a comment to a thread (commenters); replying reopens a resolved thread
+      x-fidma-ticket: K-02
+      x-fidma-planned: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CommentBody" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CommentThread" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /files/{fileId}/comments/{threadId}/replies/{commentId}:
+    parameters:
+      - $ref: "#/components/parameters/FileId"
+      - $ref: "#/components/parameters/ThreadId"
+      - $ref: "#/components/parameters/CommentId"
+    patch:
+      tags: [comments]
+      operationId: editComment
+      summary: Change the text of one's own comment
+      x-fidma-ticket: K-02
+      x-fidma-planned: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CommentBody" }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CommentThread" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [comments]
+      operationId: deleteComment
+      summary: Delete a reply (its author, or editors); delete the thread to remove its first comment
+      x-fidma-ticket: K-02
+      x-fidma-planned: true
+      responses:
+        "204": { description: Deleted }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
 components:
   securitySchemes:
     session:
@@ -999,6 +1146,16 @@ components:
       in: path
       required: true
       schema: { type: integer, format: int64, minimum: 1 }
+    ThreadId:
+      name: threadId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    CommentId:
+      name: commentId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
     Limit:
       name: limit
       in: query
@@ -1327,6 +1484,92 @@ components:
           type: string
           description: Only in the response that creates the link
         createdAt: { type: string, format: date-time }
+    CommentAnchor:
+      type: object
+      description: |
+        Where a thread's pin is: a point on a page in world units, or a
+        point relative to the top left corner of a node (unrotated), so the
+        pin moves with the node. A pin whose node is gone falls back to the
+        page point (x, y are kept in world units as well).
+      required: [pageId, x, y]
+      properties:
+        pageId: { type: string, minLength: 1, maxLength: 100 }
+        x: { type: number }
+        y: { type: number }
+        nodeId:
+          type: [string, "null"]
+          maxLength: 100
+        offsetX:
+          type: number
+          description: With nodeId, the pin's x from the node's left edge
+        offsetY:
+          type: number
+          description: With nodeId, the pin's y from the node's top edge
+    CommentBody:
+      type: object
+      required: [body]
+      properties:
+        body:
+          type: string
+          minLength: 1
+          maxLength: 5000
+          description: Plain text; mentions appear in it as @Name
+        mentions:
+          type: array
+          maxItems: 50
+          items: { type: string, format: uuid }
+          description: |
+            Users mentioned in the text. People without access to the file
+            are dropped.
+    Comment:
+      type: object
+      required: [id, threadId, authorId, authorName, body, mentions, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        threadId: { type: string, format: uuid }
+        authorId: { type: [string, "null"], format: uuid, description: Null when the account was deleted }
+        authorName: { type: string }
+        body: { type: string }
+        mentions:
+          type: array
+          items: { $ref: "#/components/schemas/Mention" }
+        createdAt: { type: string, format: date-time }
+        editedAt: { type: [string, "null"], format: date-time }
+    Mention:
+      type: object
+      required: [userId, name]
+      properties:
+        userId: { type: string, format: uuid }
+        name: { type: string }
+    CommentThread:
+      type: object
+      required: [id, fileId, anchor, createdAt, comments]
+      properties:
+        id: { type: string, format: uuid }
+        fileId: { type: string, format: uuid }
+        number:
+          type: integer
+          description: The thread's number in the file, from 1, shown on its pin
+        anchor: { $ref: "#/components/schemas/CommentAnchor" }
+        createdAt: { type: string, format: date-time }
+        resolvedAt: { type: [string, "null"], format: date-time }
+        resolvedBy: { type: [string, "null"], format: uuid }
+        comments:
+          type: array
+          description: Oldest first; the first is the one that started the thread
+          items: { $ref: "#/components/schemas/Comment" }
+    CreateCommentThreadRequest:
+      allOf:
+        - $ref: "#/components/schemas/CommentBody"
+        - type: object
+          required: [anchor]
+          properties:
+            anchor: { $ref: "#/components/schemas/CommentAnchor" }
+    UpdateCommentThreadRequest:
+      type: object
+      properties:
+        resolved: { type: boolean }
+        anchor: { $ref: "#/components/schemas/CommentAnchor" }
     FileVersion:
       type: object
       required: [id, fileId, kind, name, upToSeq, createdAt]
