@@ -10,18 +10,21 @@ import { FileDoc } from '../doc/file.ts'
 import { openLocalFile } from '../doc/local.ts'
 import { RoomClient, roomUrl, type RoomSocket } from '../doc/room.ts'
 import { DOC_KEYS, SCHEMA_VERSION } from '../doc/schema.ts'
+import { Presence } from './presence.ts'
 
 export interface OpenFile {
   file: FileDoc
   /** The file's room, for files of the server. */
   room?: RoomClient
+  /** Who else is in the file's room (K-01). */
+  presence?: Presence
   close: () => void
 }
 
 export type FileOpener = (fileId: string) => Promise<OpenFile>
 
 interface Shared {
-  opened: Promise<{ file: FileDoc; room?: RoomClient; close: () => void }>
+  opened: Promise<Omit<OpenFile, 'close'> & { close: () => void }>
   users: number
 }
 
@@ -47,6 +50,7 @@ export const openEditorFile: FileOpener = async (fileId) => {
   return {
     file: opened.file,
     room: opened.room,
+    presence: opened.presence,
     close: () => {
       if (closed) return
       closed = true
@@ -74,7 +78,7 @@ export const SYNC_WAIT_MS = 5000
 /** For tests: how rooms connect. */
 export const roomSockets: { create?: (url: string) => RoomSocket } = {}
 
-async function openFresh(fileId: string): Promise<{ file: FileDoc; room?: RoomClient; close: () => void }> {
+async function openFresh(fileId: string): Promise<OpenFile> {
   let file: FileDoc
   let closeLocal: () => void
   if (typeof indexedDB === 'undefined') {
@@ -94,10 +98,13 @@ async function openFresh(fileId: string): Promise<{ file: FileDoc; room?: RoomCl
   room.connect()
   if (file.pages().length === 0) await firstSync(room)
   if (!room.current.readOnly) seedIfEmpty(file)
+  const presence = new Presence(room)
   return {
     file,
     room,
+    presence,
     close: () => {
+      presence.destroy()
       room.destroy()
       closeLocal()
     },

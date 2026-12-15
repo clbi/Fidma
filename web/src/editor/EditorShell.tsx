@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import type { FileDoc } from '../doc/file.ts'
 import type { RoomClient, RoomState } from '../doc/room.ts'
+import type { Presence } from './presence.ts'
 import { FileAssets, LocalAssetStore, ServerAssetStore } from './assets.ts'
 import { CanvasHost } from './CanvasHost.tsx'
 import { EditorProvider } from './context.tsx'
@@ -32,7 +33,7 @@ export function EditorShell({ fileId, openFile = openEditorFile, mac }: EditorSh
 
 type Loaded =
   | { status: 'loading' }
-  | { status: 'ready'; file: FileDoc; room?: RoomClient }
+  | { status: 'ready'; file: FileDoc; room?: RoomClient; presence?: Presence }
   | { status: 'error'; message: string }
 
 function useOpenFile(fileId: string, openFile: FileOpener): Loaded {
@@ -44,7 +45,7 @@ function useOpenFile(fileId: string, openFile: FileOpener): Loaded {
       (opened) => {
         if (cancelled) return opened.close()
         close = opened.close
-        setLoaded({ status: 'ready', file: opened.file, room: opened.room })
+        setLoaded({ status: 'ready', file: opened.file, room: opened.room, presence: opened.presence })
       },
       (err: unknown) => {
         if (!cancelled) setLoaded({ status: 'error', message: err instanceof Error ? err.message : String(err) })
@@ -72,6 +73,7 @@ function Layout({ fileId, openFile }: { fileId: string; openFile: FileOpener }) 
   const { store } = useEditor()
   const showUI = useEditorState(store, (s) => s.showUI)
   const loaded = useOpenFile(fileId, openFile)
+  const presence = loaded.status === 'ready' ? loaded.presence : undefined
   const [selection] = useState(() => new Selection())
   const room = loaded.status === 'ready' ? loaded.room : undefined
   const roomState = useRoomState(room)
@@ -98,11 +100,11 @@ function Layout({ fileId, openFile }: { fileId: string; openFile: FileOpener }) 
 
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-slate-100 text-slate-900">
-      {showUI && <Toolbar fileName={fileId} sync={roomState} />}
+      {showUI && <Toolbar fileName={fileId} sync={roomState} presence={presence} />}
       <div className="flex min-h-0 flex-1">
         {showUI && <LeftPanel file={loaded.status === 'ready' ? loaded.file : null} selection={selection} />}
         {loaded.status === 'ready' ? (
-          <EditorCanvas file={loaded.file} selection={selection} fileId={fileId} assets={assets} />
+          <EditorCanvas file={loaded.file} selection={selection} fileId={fileId} assets={assets} presence={presence} />
         ) : (
           <div className="relative flex min-w-0 flex-1">
             <CanvasHost />
