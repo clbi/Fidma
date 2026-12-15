@@ -8,8 +8,8 @@ Not yet tried on the real host.
 
 | Container | What | Start size |
 |---|---|---|
-| `fidma` (CT 211) | The image `ghcr.io/clbi/fidma:main` run directly as an LXC (OCI application container). Holds no data. | 1 core, 512 MB, 2 GB |
-| `fidma-db` (CT 212) | Debian 13 LXC with Postgres 17 | 1 core, 1 GB, 8 GB |
+| `fidma` (CT 211) | The image `ghcr.io/clbi/fidma:main` run directly as an LXC (OCI application container). Holds no data. | 1 core, 256 MB, 2 GB |
+| `fidma-db` (CT 212) | Debian 13 LXC with Postgres 17 | 1 core, 512 MB, 4 GB |
 
 ```
 internet ─► Caddy (existing) ─► fidma :8080 ─► fidma-db :5432
@@ -49,8 +49,8 @@ pveam available --section system | grep debian-13      # note the newest name
 pveam download local debian-13-standard_13.1-2_amd64.tar.zst   # that name
 
 pct create 212 local:vztmpl/debian-13-standard_13.1-2_amd64.tar.zst \
-  --hostname fidma-db --cores 1 --memory 1024 --swap 512 \
-  --rootfs local-lvm:8 \
+  --hostname fidma-db --cores 1 --memory 512 --swap 512 \
+  --rootfs local-lvm:4 \
   --net0 name=eth0,bridge=vmbr0,ip=dhcp,hwaddr=BC:24:11:F1:D0:02 \
   --unprivileged 1 --onboot 1 --startup order=1
 pct start 212
@@ -67,6 +67,11 @@ is safe; `--new-password` gives the role a new password.
 
 `rootfs` must be on storage that supports snapshots (`local-lvm` or ZFS),
 because every update snapshots this container first.
+
+The sizes fit a small demo. Images, fonts and version history live in
+Postgres, so the disk is what grows: `pct resize 212 rootfs +4G` adds
+space without downtime, and `pct set 212 --memory 1024` (or
+`MEMORY_MB` in `oci.conf` for Fidma) gives more memory.
 
 ## 3. Fidma container
 
