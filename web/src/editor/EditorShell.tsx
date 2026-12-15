@@ -15,6 +15,7 @@ import { Selection } from './selection.ts'
 import { useEditorState } from './store.ts'
 import { Toolbar } from './Toolbar.tsx'
 import { tools } from './toolbar.ts'
+import { useThumbnails } from '../output/use-thumbnails.ts'
 
 export interface EditorShellProps {
   fileId: string
@@ -85,6 +86,8 @@ function Layout({ fileId, openFile }: { fileId: string; openFile: FileOpener }) 
   }, [store, readOnly])
   // Images stay in this browser and go to the server's asset storage when the file is there.
   const [assets] = useState(() => new FileAssets(new LocalAssetStore(), isServerFile(fileId) ? new ServerAssetStore(fileId) : null))
+  // Thumbnails for the file browser come from the people who edit (O-02).
+  useThumbnails(room && !readOnly && loaded.status === 'ready' ? loaded.file : null, room && !readOnly ? fileId : null, assets)
 
   useShortcuts([
     ...tools.flatMap((tool) =>
