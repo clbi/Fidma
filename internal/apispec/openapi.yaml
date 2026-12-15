@@ -230,6 +230,30 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [users]
+      operationId: updateUser
+      summary: Make a person an admin or take admin away (admins)
+      description: |
+        An admin cannot take admin away from themselves, and the last admin
+        stays an admin. The bootstrap admin is made an admin again when they
+        sign in.
+      x-fidma-ticket: F-06
+      x-fidma-planned: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateUserRequest" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
   /users/{userId}/password-reset:
     parameters:
       - name: userId
@@ -1642,6 +1666,11 @@ components:
         email: { type: string, format: email }
         name: { type: string }
         admin: { type: boolean, default: false }
+    UpdateUserRequest:
+      type: object
+      required: [admin]
+      properties:
+        admin: { type: boolean }
     Invitation:
       type: object
       required: [user, setupUrl, expiresAt]
@@ -1660,6 +1689,9 @@ components:
         email: { type: string }
         name: { type: string }
         avatarUrl: { type: string }
+        admin:
+          type: boolean
+          description: Set in the user list (GET /users) and by updateUser
     Me:
       allOf:
         - $ref: "#/components/schemas/User"
