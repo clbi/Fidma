@@ -9,13 +9,15 @@
  * then strokes (aligned inside, centre or outside, with dashes, caps, joins
  * and arrow heads on lines). Text (C-05) and effects (C-07) plug in here.
  */
-import type { FidmaNode, NodeId, SceneNode, StrokeCap } from '../doc/schema'
+import type { FidmaNode, NodeId, Paint, SceneNode, StrokeCap, TextNode } from '../doc/schema'
+import type { FontSource } from './fonts'
 import type { ImageSource } from './images'
-import { multiply, scaling, type Matrix } from './math'
+import { applyToPoint, multiply, scaling, type Matrix } from './math'
 import {
   blendToComposite,
   colorToCss,
   fillPaints,
+  gradientMatrix,
   isVisiblePaint,
   strokePaints,
   type Context2D,
@@ -24,6 +26,7 @@ import {
 import { boxPath, nodePath, vectorStrokePath, type NodePath } from './paths'
 import type { RenderFrame, Renderer, RenderStats } from './renderer'
 import type { Scene } from './scene'
+import { canvasMeasurer, cssFont, layoutText, type PieceStyle, type TextLayout, type TextMeasurer } from './text'
 
 export { blendToComposite, colorToCss, type Context2D } from './paint2d'
 export { clampRadii } from './paths'
@@ -38,6 +41,10 @@ export interface CanvasTarget {
 export interface Canvas2DOptions {
   /** Images for image paints; without it image fills are skipped. */
   images?: ImageSource
+  /** Web font loading; without it text uses whatever fonts the browser has. */
+  fonts?: FontSource
+  /** Text measuring; defaults to the renderer's own context. */
+  measurer?: TextMeasurer
 }
 
 /** Far enough to cover any canvas for the outside-stroke clip. */
@@ -49,6 +56,10 @@ const CAP: Record<StrokeCap, CanvasLineCap> = {
   square: 'square',
   'arrow-lines': 'butt',
   'arrow-equilateral': 'butt',
+}
+
+function cssFontOf(node: Pick<TextNode, 'style'>): string {
+  return cssFont(node.style)
 }
 
 /** A line's own end caps win over strokeCap when both ends agree on round or square. */
@@ -68,10 +79,16 @@ export class Canvas2DRenderer implements Renderer {
   private disposed = false
   private readonly target: CanvasTarget
   images: ImageSource | undefined
+  fonts: FontSource | undefined
+  private measurer: TextMeasurer | undefined
+  /** Layouts by node object; nodes are immutable, so a changed node is a new key. */
+  private layouts = new WeakMap<TextNode, TextLayout>()
 
   constructor(target: CanvasTarget, options: Canvas2DOptions = {}) {
     this.target = target
     this.images = options.images
+    this.fonts = options.fonts
+    this.measurer = options.measurer
     const ctx = target.getContext('2d')
     if (!ctx) throw new Error('Canvas 2D is not available')
     this.ctx = ctx
@@ -116,6 +133,26 @@ export class Canvas2DRenderer implements Renderer {
 
   dispose(): void {
     this.disposed = true
+  }
+
+  /** Drops cached text layouts, e.g. after a web font loaded. */
+  clearTextCache(): void {
+    this.layouts = new WeakMap()
+  }
+
+  /** The layout the renderer uses for a text node (for the text tool and selection outlines). */
+  textLayout(node: TextNode): TextLayout {
+    let layout = this.layouts.get(node)
+    if (!layout) {
+      this.fonts?.ensure(cssFontOf(node))
+      for (const run of node.runs) if (run.style.fontFamily || run.style.fontWeight || run.style.italic !== undefined) {
+        this.fonts?.ensure(cssFontOf({ ...node, style: { ...node.style, ...run.style } }))
+      }
+      this.measurer ??= canvasMeasurer(this.ctx)
+      layout = layoutText(node, this.measurer)
+      this.layouts.set(node, layout)
+    }
+    return layout
   }
 
   /** Size of the drawing surface in CSS pixels. */
@@ -170,7 +207,8 @@ export class Canvas2DRenderer implements Renderer {
     if (node.blendMode !== 'normal') ctx.globalCompositeOperation = blendToComposite(node.blendMode)
 
     if (inView) {
-      this.paintFills(node)
+      if (node.type === 'text') this.paintText(node)
+      else this.paintFills(node)
       stats.drawn++
     }
     if (children.length > 0) {
@@ -187,14 +225,87 @@ export class Canvas2DRenderer implements Renderer {
     ctx.restore()
   }
 
+  private paintText(node: TextNode): void {
+    if (node.characters.length === 0) return
+    const layout = this.textLayout(node)
+    const { ctx } = this
+    ctx.save()
+    ctx.textBaseline = 'alphabetic'
+    ctx.textAlign = 'left'
+    const canSpace = 'letterSpacing' in ctx
+    for (const line of layout.lines) {
+      if (line.marker) this.drawGlyphs(layout, line.marker.text, line.marker.x, line.baseline, line.marker.style, canSpace)
+      for (const piece of line.pieces) {
+        if (!piece.isSpace) this.drawGlyphs(layout, piece.text, piece.x, line.baseline, piece.style, canSpace)
+        if (piece.style.decoration !== 'none') {
+          const t = Math.max(1, piece.style.fontSize / 16)
+          const y = piece.style.decoration === 'underline' ? line.baseline + piece.style.fontSize * 0.12 : line.baseline - piece.style.fontSize * 0.3
+          for (const paint of piece.style.fills) {
+            if (!isVisiblePaint(paint) || !this.setTextFill(paint, layout)) continue
+            ctx.fillRect(piece.x, y - t / 2, piece.width, t)
+          }
+        }
+      }
+    }
+    ctx.restore()
+  }
+
+  private drawGlyphs(layout: TextLayout, text: string, x: number, y: number, style: PieceStyle, canSpace: boolean): void {
+    const { ctx } = this
+    ctx.font = style.font
+    if (canSpace) ctx.letterSpacing = `${style.letterSpacing}px`
+    for (const paint of style.fills) {
+      if (!isVisiblePaint(paint) || !this.setTextFill(paint, layout)) continue
+      if (canSpace || style.letterSpacing === 0) {
+        ctx.fillText(text, x, y)
+        continue
+      }
+      // No letterSpacing support: place characters one by one.
+      let cx = x
+      for (const ch of text) {
+        ctx.fillText(ch, cx, y)
+        cx += ctx.measureText(ch).width + style.letterSpacing
+      }
+    }
+  }
+
+  /** Sets fillStyle for text in node coordinates (the laid-out box). Image paints are not drawn on text. */
+  private setTextFill(paint: Paint, box: { width: number; height: number }): boolean {
+    const { ctx } = this
+    if (paint.type === 'solid') {
+      ctx.fillStyle = colorToCss(paint.color, paint.opacity)
+      return true
+    }
+    if (paint.type === 'image') return false
+    const m = gradientMatrix(paint, box.width, box.height)
+    if (!m) return false
+    const p = (x: number, y: number) => applyToPoint(m, { x, y })
+    const c = p(0.5, 0.5)
+    let g: CanvasGradient
+    if (paint.type === 'linear-gradient') {
+      const a = p(0, 0.5)
+      const b = p(1, 0.5)
+      g = ctx.createLinearGradient(a.x, a.y, b.x, b.y)
+    } else if (paint.type === 'angular-gradient' && typeof ctx.createConicGradient === 'function') {
+      const e = p(1, 0.5)
+      g = ctx.createConicGradient(Math.atan2(e.y - c.y, e.x - c.x), c.x, c.y)
+    } else {
+      const e = p(1, 0.5)
+      g = ctx.createRadialGradient(c.x, c.y, 0, c.x, c.y, Math.hypot(e.x - c.x, e.y - c.y))
+    }
+    for (const stop of [...paint.stops].sort((a, b) => a.position - b.position)) {
+      g.addColorStop(Math.min(1, Math.max(0, stop.position)), colorToCss(stop.color, paint.opacity))
+    }
+    ctx.fillStyle = g
+    return true
+  }
+
   private paintTarget(node: SceneNode, path: NodePath): PaintTarget {
     return { width: node.width, height: node.height, fillRule: path.fillRule, images: this.images }
   }
 
   private paintFills(node: SceneNode): void {
     if (!('fills' in node) || !node.fills.some(isVisiblePaint)) return
-    // Glyph fills of text nodes are drawn by the text renderer (C-05).
-    if (node.type === 'text') return
     const { ctx } = this
     ctx.beginPath()
     const path = nodePath(ctx, node)
@@ -203,6 +314,8 @@ export class Canvas2DRenderer implements Renderer {
   }
 
   private paintStrokes(node: SceneNode): void {
+    // Strokes on text (outlined glyphs) are not drawn yet.
+    if (node.type === 'text') return
     if (!('strokes' in node) || node.strokeWeight <= 0 || !node.strokes.some(isVisiblePaint)) return
     const { ctx } = this
     ctx.beginPath()
