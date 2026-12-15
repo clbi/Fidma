@@ -19,6 +19,7 @@ import (
 	"github.com/clbi/fidma/internal/backup"
 	"github.com/clbi/fidma/internal/buildinfo"
 	"github.com/clbi/fidma/internal/config"
+	"github.com/clbi/fidma/internal/settings"
 )
 
 const backupUsage = `usage:
@@ -58,7 +59,7 @@ func newBackups(cfg config.Config, pool *pgxpool.Pool, log *slog.Logger, stores 
 }
 
 // backupCommand makes, lists and restores encrypted backups.
-func backupCommand(ctx context.Context, cfg config.Config, log *slog.Logger, args []string, stdin io.Reader, stdout io.Writer) error {
+func backupCommand(ctx context.Context, cfg config.Config, getenv func(string) string, log *slog.Logger, args []string, stdin io.Reader, stdout io.Writer) error {
 	if len(args) == 0 {
 		fmt.Fprint(stdout, backupUsage)
 		return errors.New("missing backup command")
@@ -68,6 +69,10 @@ func backupCommand(ctx context.Context, cfg config.Config, log *slog.Logger, arg
 		return err
 	}
 	defer pool.Close()
+	// Settings saved in the app (backup target, passphrase, S3) count too.
+	if cfg, err = settings.New(pool, getenv, log).Config(ctx); err != nil {
+		return err
+	}
 	stores, err := newStores(cfg)
 	if err != nil {
 		return err

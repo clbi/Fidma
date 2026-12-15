@@ -106,6 +106,11 @@ and `/etc/fidma/fidma.env`:
 | `FIDMA_BASE_URL` | `https://fidma.tootit.se` |
 | `FIDMA_BOOTSTRAP_ADMIN_EMAIL` | Your email; it is always an admin |
 | `FIDMA_BACKUP_PASSPHRASE` | 16+ characters; keep a copy in a password manager |
+| `FIDMA_SECRET_KEY` | A long random string (`openssl rand -base64 32`); encrypts passwords and keys saved under Settings in the app. Keep a copy: if it changes, those must be entered again |
+
+Everything else (email, backups, the AI assistant, sign-in providers) can
+be set by an admin under Settings in the app. A variable you also set here
+wins and locks that setting in the app.
 
 The variables are written into the container's Proxmox configuration, so
 Proxmox administrators can read them under Options.
