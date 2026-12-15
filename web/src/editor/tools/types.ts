@@ -29,6 +29,8 @@ export interface ToolContext {
   invalidate: () => void
   /** Switches the active tool, e.g. back to Move after drawing a shape. */
   setTool?: (tool: ToolId) => void
+  /** Starts editing a text node, with the caret at a world point or everything selected. */
+  editText?: (id: NodeId, at: Vec2 | 'all') => void
 }
 
 /** A tool that handles pointer input on the canvas. */
