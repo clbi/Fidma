@@ -8,6 +8,7 @@ import { CanvasHost } from './CanvasHost.tsx'
 import { useEditor } from './hooks.ts'
 import { drawSelectionOverlay } from './overlay.ts'
 import { drawConnections } from '../output/prototype/overlay.ts'
+import { drawLayoutGrids } from './layout-grids.ts'
 import { bindScene } from './scene-binding.ts'
 import type { Selection } from './selection.ts'
 import type { Shortcut } from './shortcuts.ts'
@@ -114,6 +115,7 @@ export function EditorCanvas({ file, selection, fileId, assets, presence, onCanv
           overlay,
           cull: (rect, page) => index.cull(rect, page),
           drawOverlay: (ctx, viewport: Viewport) => {
+            drawLayoutGrids(ctx, viewport, scene, engine.pageId)
             if (presence) drawPresence(ctx, viewport, scene, engine.pageId, presence.snapshot.others)
             if (store.get().rightTab === 'prototype') drawConnections(ctx, viewport, scene, engine.pageId, selection.list)
             const shown = active ?? chosen() ?? tool
