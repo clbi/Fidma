@@ -29,6 +29,7 @@ import (
 	"github.com/clbi/fidma/internal/assets"
 	"github.com/clbi/fidma/internal/auth"
 	"github.com/clbi/fidma/internal/buildinfo"
+	"github.com/clbi/fidma/internal/comments"
 	"github.com/clbi/fidma/internal/config"
 	"github.com/clbi/fidma/internal/db"
 	"github.com/clbi/fidma/internal/room"
@@ -152,6 +153,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready chan<
 	backups.Background = ctx
 	backups.Register(handler)
 	versions.New(pool, log).Register(handler)
+	comments.New(pool, log).Register(handler)
 	go housekeeping(ctx, log, authSvc.Cleanup, assetSvc.Cleanup)
 	go backups.Schedule(ctx)
 	srv := &http.Server{

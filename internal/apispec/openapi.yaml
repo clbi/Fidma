@@ -962,7 +962,6 @@ paths:
         Every thread with all its comments. Unresolved threads only, unless
         `resolved` says otherwise.
       x-fidma-ticket: K-02
-      x-fidma-planned: true
       parameters:
         - name: resolved
           in: query
@@ -984,7 +983,6 @@ paths:
       operationId: createCommentThread
       summary: Start a thread with its first comment (commenters)
       x-fidma-ticket: K-02
-      x-fidma-planned: true
       requestBody:
         required: true
         content:
@@ -1011,7 +1009,6 @@ paths:
         Any commenter may resolve or reopen a thread. Only the person who
         started it, or an editor, may move its pin.
       x-fidma-ticket: K-02
-      x-fidma-planned: true
       requestBody:
         required: true
         content:
@@ -1031,7 +1028,6 @@ paths:
       operationId: deleteCommentThread
       summary: Delete a thread and its replies (its author, or editors)
       x-fidma-ticket: K-02
-      x-fidma-planned: true
       responses:
         "204": { description: Deleted }
         "403": { $ref: "#/components/responses/Forbidden" }
@@ -1045,7 +1041,6 @@ paths:
       operationId: replyToCommentThread
       summary: Add a comment to a thread (commenters); replying reopens a resolved thread
       x-fidma-ticket: K-02
-      x-fidma-planned: true
       requestBody:
         required: true
         content:
@@ -1070,7 +1065,6 @@ paths:
       operationId: editComment
       summary: Change the text of one's own comment
       x-fidma-ticket: K-02
-      x-fidma-planned: true
       requestBody:
         required: true
         content:
@@ -1090,7 +1084,6 @@ paths:
       operationId: deleteComment
       summary: Delete a reply (its author, or editors); delete the thread to remove its first comment
       x-fidma-ticket: K-02
-      x-fidma-planned: true
       responses:
         "204": { description: Deleted }
         "403": { $ref: "#/components/responses/Forbidden" }

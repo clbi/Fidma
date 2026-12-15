@@ -18,6 +18,8 @@ export interface PresenceState {
   color?: string
   /** Client id of the person whose view this person follows. */
   following?: number | null
+  /** When this person last changed the file's comments (K-02), in ms since the epoch. */
+  commentsAt?: number
 }
 
 /** A person in the file, as shown: server name joined with their awareness. */
@@ -31,6 +33,7 @@ export interface Person {
   selection: readonly NodeId[]
   viewport: Rect | null
   following: number | null
+  commentsAt: number
 }
 
 /** Where people come from: a RoomClient fits. */
@@ -100,6 +103,7 @@ export function peopleFrom(peers: readonly RoomPeer[], states: ReadonlyMap<numbe
       selection: Array.isArray(s.selection) ? s.selection.filter((id): id is string => typeof id === 'string').slice(0, 500) : [],
       viewport: isRect(s.viewport) ? s.viewport : null,
       following: typeof s.following === 'number' ? s.following : null,
+      commentsAt: typeof s.commentsAt === 'number' ? s.commentsAt : 0,
     }
   })
 }
