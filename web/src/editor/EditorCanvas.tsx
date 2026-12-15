@@ -24,6 +24,7 @@ import { cursorFor } from './cursors.ts'
 import { moveNodes, topLevel } from './transform.ts'
 import { alignNodes, distributeNodes, setPlacement } from './properties.ts'
 import { FileUndo } from '../doc/undo.ts'
+import { moveLayers, toggleFlag } from './layers.ts'
 
 /** Longest gap between the presses of a double click. */
 const DOUBLE_CLICK_MS = 400
@@ -211,6 +212,18 @@ export function EditorCanvas({ file, selection }: EditorCanvasProps) {
           },
         },
         {
+          id: 'selection.hide',
+          keys: 'Mod+Shift+H',
+          description: 'Show or hide the selection',
+          run: () => toggleFlag(file, selection.list, 'visible'),
+        },
+        {
+          id: 'selection.lock',
+          keys: 'Mod+Shift+L',
+          description: 'Lock or unlock the selection',
+          run: () => toggleFlag(file, selection.list, 'locked'),
+        },
+        {
           id: 'selection.flatten',
           keys: 'Mod+E',
           description: 'Flatten the selection into vectors',
@@ -252,6 +265,7 @@ export function EditorCanvas({ file, selection }: EditorCanvasProps) {
       align: (a) => writePatches(file, alignNodes(scene, selection.list, a)),
       distribute: (axis) => writePatches(file, distributeNodes(scene, selection.list, axis)),
       setPlacement: (key, value, opts) => writePatches(file, setPlacement(scene, selection.list, key, value, opts)),
+      moveLayers: (ids, target) => undo.group(() => moveLayers(file, scene, ids, target)),
       })
 
       const updateCursor = () => {
