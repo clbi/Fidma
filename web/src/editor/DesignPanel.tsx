@@ -26,6 +26,7 @@ import { AutoLayoutPanel } from './AutoLayoutPanel.tsx'
 import { CombineVariants, ComponentPanel } from './ComponentPanel.tsx'
 import { ConstraintsPanel } from './ConstraintsPanel.tsx'
 import { PathPanel } from './PathPanel.tsx'
+import { LayoutGridSection, StylesSection, VariablesSection } from './StylesPanel.tsx'
 import { TextPanel } from './TextPanel.tsx'
 import { useFileChanges } from './use-doc.ts'
 
@@ -66,6 +67,9 @@ export function DesignPanel({ file, ids }: { file: FileDoc; ids: readonly NodeId
       <PaintsSection file={file} nodes={nodes} kind="fills" />
       <PaintsSection file={file} nodes={nodes} kind="strokes" />
       <EffectsSection file={file} nodes={nodes} />
+      <StylesSection file={file} nodes={nodes} />
+      <VariablesSection file={file} nodes={nodes} />
+      <LayoutGridSection file={file} nodes={nodes} />
       {!text && <PathPanel count={nodes.length} />}
     </div>
   )

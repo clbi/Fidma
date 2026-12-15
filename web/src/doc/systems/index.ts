@@ -6,11 +6,13 @@ import type { FileDoc } from '../file.ts'
 import { ConstraintLayer } from './constraints.ts'
 import { InstanceLayer } from './instances.ts'
 import { LayoutLayer } from './layout.ts'
+import { StyleLayer } from './styles.ts'
 
 export interface Systems {
   instances: InstanceLayer
   layout: LayoutLayer
   constraints: ConstraintLayer
+  styles: StyleLayer
 }
 
 const installed = new WeakMap<FileDoc, Systems>()
@@ -29,7 +31,10 @@ export function installSystems(file: FileDoc): Systems {
     file.addLayer(constraints)
     const layout = new LayoutLayer(file)
     file.addLayer(layout)
-    systems = { instances, layout, constraints }
+    // Last: styles and variables apply to stored and derived nodes alike.
+    const styles = new StyleLayer(file)
+    file.addLayer(styles)
+    systems = { instances, layout, constraints, styles }
     installed.set(file, systems)
   }
   return systems

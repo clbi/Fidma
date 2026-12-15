@@ -116,7 +116,7 @@ export class ConstraintLayer implements FileLayer {
   commit(touched: ReadonlyMap<NodeId, ReadonlySet<string>>): void {
     const sizes = this.known()
     for (const [id, fields] of touched) {
-      if (isDerivedId(id) || !(fields.has('width') || fields.has('height'))) continue
+      if (isDerivedId(id) || id.startsWith('*') || !(fields.has('width') || fields.has('height'))) continue
       const from = sizes.get(id)
       const node = this.file.storedNode(id)
       if (!from || !node || node.type === 'page' || !hasConstrainedChildren(node)) continue

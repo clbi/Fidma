@@ -4,6 +4,7 @@ import { FRAME_PRESETS } from './tools/frame-presets.ts'
 import type { FileDoc } from '../doc/file.ts'
 import type { Selection } from './selection.ts'
 import { DesignPanel } from './DesignPanel.tsx'
+import { LocalStylesPanel } from './LocalStylesPanel.tsx'
 import { useSelection } from './use-doc.ts'
 import { HistoryPanel, type VersionApi } from './HistoryPanel.tsx'
 import { ExportSection } from '../output/ExportSection.tsx'
@@ -86,6 +87,8 @@ export function RightPanel({ file, selection, serverFileId, readOnly, versionApi
           <PrototypePanel file={file} ids={selected} pageId={file.pages()[0].id} readOnly={readOnly} />
         ) : tab === 'design' && file && selected.length > 0 ? (
           <DesignPanel file={file} ids={selected} />
+        ) : tab === 'design' && file ? (
+          <LocalStylesPanel file={file} />
         ) : (
           <p className="p-3">Select a layer to see its properties</p>
         )}

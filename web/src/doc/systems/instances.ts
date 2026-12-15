@@ -24,6 +24,7 @@ import {
 } from '../schema.ts'
 import { constrainChildren, hasConstrainedChildren, type Size } from './constraints.ts'
 import { isAutoLayout, relayout } from './layout.ts'
+import { withDetach } from './styles.ts'
 
 /**
  * Fields an instance keeps as its own. Every other field comes from the main
@@ -432,11 +433,13 @@ export class InstanceLayer implements FileLayer {
       const { instanceId, path } = splitDerivedId(id)
       const instance = this.file.storedNode(instanceId)
       if (instance?.type !== 'instance') return null
-      this.file.updateStored(instanceId, { overrides: withOverride(instance.overrides, path, patch) })
+      const fields = withDetach(this.file.node(id), patch)
+      this.file.updateStored(instanceId, { overrides: withOverride(instance.overrides, path, fields) })
       return null
     }
     const stored = this.file.storedNode(id)
     if (stored?.type !== 'instance') return patch
+    patch = withDetach(this.file.node(id), patch)
     const own: Record<string, unknown> = {}
     const inherited: Record<string, unknown> = {}
     for (const [k, v] of Object.entries(patch)) (INSTANCE_OWN_FIELDS.has(k) ? own : inherited)[k] = v

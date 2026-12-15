@@ -99,6 +99,7 @@ export interface FileLayer {
   /**
    * Called at the end of every local transaction, inside it, with the nodes
    * written and their fields: derived writes (layout) join the same step.
+   * Records written show as `*<map>` (for example `*variables`) with their ids.
    */
   commit?(touched: ReadonlyMap<NodeId, ReadonlySet<string>>): void
   /**
@@ -308,14 +309,20 @@ export class FileDoc {
   putRecord<K extends RecordKey>(key: K, value: RecordTypes[K]): void {
     const map = this.recordMaps[key]
     if (sameJSON(map.get(value.id), value)) return
-    this.transact(() => map.set(value.id, cloneJSON(value)))
+    this.transact(() => {
+      map.set(value.id, cloneJSON(value))
+      this.touchNode(`*${key}`, value.id)
+    })
   }
 
   /** Deletes a record. */
   removeRecord(key: RecordKey, id: string): void {
     const map = this.recordMaps[key]
     if (!map.has(id)) return
-    this.transact(() => map.delete(id))
+    this.transact(() => {
+      map.delete(id)
+      this.touchNode(`*${key}`, id)
+    })
   }
 
   /** The derived tree (schema.buildTree), cached until the structure changes. */

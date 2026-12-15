@@ -251,6 +251,7 @@ const FRAME_FIELDS = new Set([
   'overrides',
   'componentId',
   'componentProperties',
+  'boundVariables',
 ])
 /** Fields of a child whose change needs a new layout of its parent. */
 const CHILD_FIELDS = new Set([
@@ -266,6 +267,8 @@ const CHILD_FIELDS = new Set([
   'characters',
   'overrides',
   'componentId',
+  'boundVariables',
+  'textStyleId',
 ])
 
 /**
@@ -282,8 +285,12 @@ export class LayoutLayer implements FileLayer {
   commit(touched: ReadonlyMap<NodeId, ReadonlySet<string>>): void {
     const file = this.file
     const frames = new Set<NodeId>()
+    // Variables and modes can change sizes anywhere: lay out every auto layout frame.
+    const everywhere =
+      touched.has('*variables') || touched.has('*variableCollections') || [...touched.values()].some((f) => f.has('explicitVariableModes'))
+    if (everywhere) for (const id of file.storedIds()) if (isAutoLayout(file.node(id))) frames.add(id)
     for (const [id, fields] of touched) {
-      if (isDerivedId(id)) continue
+      if (isDerivedId(id) || id.startsWith('*')) continue
       const node = file.node(id)
       if (node && isAutoLayout(node) && intersects(fields, FRAME_FIELDS)) frames.add(id)
       const parentId = node ? file.parentOf(id) : null
