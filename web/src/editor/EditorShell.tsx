@@ -165,7 +165,7 @@ function Layout({
 
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-slate-100 text-slate-900">
-      {showUI && <Toolbar fileName={fileId} sync={roomState} presence={presence} />}
+      {showUI && <Toolbar fileName={fileId} fileId={fileId} sync={roomState} presence={presence} />}
       <div className="flex min-h-0 flex-1">
         {showUI && <LeftPanel file={loaded.status === 'ready' ? loaded.file : null} selection={selection} />}
         {loaded.status === 'ready' ? (
