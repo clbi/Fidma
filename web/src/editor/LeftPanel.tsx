@@ -18,7 +18,18 @@ import type { Selection } from './selection.ts'
 import { useFileChanges, useSelection } from './use-doc.ts'
 
 // Pages and the layers tree (E-08).
-export function LeftPanel({ file, selection }: { file: FileDoc | null; selection: Selection }) {
+export function LeftPanel({
+  file,
+  selection,
+  serverFileId,
+  readOnly = false,
+}: {
+  file: FileDoc | null
+  selection: Selection
+  /** The file on the server, for team libraries (S-06). */
+  serverFileId?: string
+  readOnly?: boolean
+}) {
   useFileChanges(file)
   const [tab, setTab] = useState<'layers' | 'assets'>('layers')
   const pages = file?.pages() ?? []
@@ -50,7 +61,7 @@ export function LeftPanel({ file, selection }: { file: FileDoc | null; selection
           ))}
         </div>
         {tab === 'assets' && file ? (
-          <AssetsPanel file={file} />
+          <AssetsPanel file={file} serverFileId={serverFileId} readOnly={readOnly} />
         ) : file && pages[0] ? (
           <LayerTree file={file} pageId={pages[0].id} selection={selection} />
         ) : (

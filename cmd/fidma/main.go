@@ -32,6 +32,7 @@ import (
 	"github.com/clbi/fidma/internal/comments"
 	"github.com/clbi/fidma/internal/config"
 	"github.com/clbi/fidma/internal/db"
+	"github.com/clbi/fidma/internal/libraries"
 	"github.com/clbi/fidma/internal/notify"
 	"github.com/clbi/fidma/internal/room"
 	"github.com/clbi/fidma/internal/server"
@@ -166,6 +167,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready chan<
 	commentSvc.Notify = notifier
 	commentSvc.Register(handler)
 	go notifier.Run(ctx, time.Minute)
+	libraries.New(pool, log).Register(handler)
 	go housekeeping(ctx, log, authSvc.Cleanup, assetSvc.Cleanup)
 	go backups.Schedule(ctx)
 	srv := &http.Server{
