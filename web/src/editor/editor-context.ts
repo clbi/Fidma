@@ -3,9 +3,12 @@ import type { ShortcutRegistry } from './shortcuts.ts'
 import type { EditorStore } from './store.ts'
 import type { ListType, NodeId, TextAlign, TextStyle } from '../doc/schema.ts'
 import type { FramePreset } from './tools/frame-presets.ts'
+import type { BooleanOperation } from '../canvas'
 
 export interface CanvasActions {
   addFramePreset: (preset: FramePreset) => void
+  flatten: () => void
+  boolean: (op: BooleanOperation) => void
   textStyle: (id: NodeId, patch: Partial<TextStyle>) => void
   textList: (id: NodeId, listType: ListType) => void
   textAlign: (id: NodeId, align: TextAlign) => void
@@ -31,6 +34,16 @@ export class EditorActions {
 
   addFramePreset(preset: FramePreset): void {
     this.canvas?.addFramePreset(preset)
+  }
+
+  /** Turns the selected shapes into editable vectors. */
+  flatten(): void {
+    this.canvas?.flatten()
+  }
+
+  /** Combines the selected shapes into one vector. */
+  boolean(op: BooleanOperation): void {
+    this.canvas?.boolean(op)
   }
 
   textStyle(id: NodeId, patch: Partial<TextStyle>): void {

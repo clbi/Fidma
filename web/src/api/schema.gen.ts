@@ -407,6 +407,115 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/files/{fileId}/assets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                fileId: components["parameters"]["FileId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upload an image used in the file (editors)
+         * @description The body is the image itself: PNG, JPEG, GIF, WebP or AVIF, checked
+         *     by its bytes, at most 20 MB by default (FIDMA_MAX_IMAGE_MB). Images
+         *     are stored once per content; the hash is the SHA-256 of the bytes.
+         */
+        post: operations["uploadImage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/files/{fileId}/assets/{hash}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                fileId: components["parameters"]["FileId"];
+                /** @description SHA-256 of the content, in lowercase hex */
+                hash: components["parameters"]["Hash"];
+            };
+            cookie?: never;
+        };
+        /**
+         * An image used in the file, or a font of its team
+         * @description Served with an ETag of the hash and an immutable cache lifetime.
+         */
+        get: operations["getFileAsset"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/files/{fileId}/fonts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                fileId: components["parameters"]["FileId"];
+            };
+            cookie?: never;
+        };
+        /** Fonts of the file's team, with URLs the file's viewers can load */
+        get: operations["listFileFonts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/teams/{teamId}/fonts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: components["parameters"]["TeamId"];
+            };
+            cookie?: never;
+        };
+        get: operations["listTeamFonts"];
+        put?: never;
+        /**
+         * Add a font to the team (editors)
+         * @description The body is the font file (WOFF2, WOFF, TTF or OTF), at most 10 MB by default.
+         */
+        post: operations["uploadFont"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/teams/{teamId}/fonts/{hash}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: components["parameters"]["TeamId"];
+                /** @description SHA-256 of the content, in lowercase hex */
+                hash: components["parameters"]["Hash"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["deleteFont"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/{resource}/{resourceId}/members": {
         parameters: {
             query?: never;
@@ -664,6 +773,21 @@ export interface components {
             projects: components["schemas"]["Project"][];
             files: components["schemas"]["File"][];
         };
+        Asset: {
+            hash: string;
+            /** @enum {string} */
+            kind: "image" | "font";
+            contentType: string;
+            size: number;
+            /** @description Where the file's viewers load it; empty in team font lists */
+            url: string;
+        };
+        Font: components["schemas"]["Asset"] & {
+            family: string;
+            weight: number;
+            /** @enum {string} */
+            style: "normal" | "italic";
+        };
         Member: {
             user: components["schemas"]["User"];
             role: components["schemas"]["Role"];
@@ -764,6 +888,8 @@ export interface components {
         UserId: string;
         Resource: "teams" | "projects" | "files";
         ResourceId: string;
+        /** @description SHA-256 of the content, in lowercase hex */
+        Hash: string;
         Limit: number;
     };
     requestBodies: never;
@@ -1592,6 +1718,173 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             413: components["responses"]["TooLarge"];
+        };
+    };
+    uploadImage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                fileId: components["parameters"]["FileId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "image/*": string;
+            };
+        };
+        responses: {
+            /** @description Stored */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Asset"];
+                };
+            };
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            413: components["responses"]["TooLarge"];
+            415: components["responses"]["BadRequest"];
+        };
+    };
+    getFileAsset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                fileId: components["parameters"]["FileId"];
+                /** @description SHA-256 of the content, in lowercase hex */
+                hash: components["parameters"]["Hash"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The content */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/*": string;
+                    "font/*": string;
+                };
+            };
+            /** @description Not modified */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listFileFonts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                fileId: components["parameters"]["FileId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Font"][];
+                };
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listTeamFonts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: components["parameters"]["TeamId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Font"][];
+                };
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    uploadFont: {
+        parameters: {
+            query: {
+                family: string;
+                weight?: number;
+                style?: "normal" | "italic";
+            };
+            header?: never;
+            path: {
+                teamId: components["parameters"]["TeamId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "font/*": string;
+            };
+        };
+        responses: {
+            /** @description Added */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Font"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            413: components["responses"]["TooLarge"];
+        };
+    };
+    deleteFont: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: components["parameters"]["TeamId"];
+                /** @description SHA-256 of the content, in lowercase hex */
+                hash: components["parameters"]["Hash"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     listMembers: {

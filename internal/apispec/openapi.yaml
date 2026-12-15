@@ -39,6 +39,7 @@ tags:
   - name: projects
   - name: files
   - name: access
+  - name: assets
 
 paths:
   /meta:
@@ -579,6 +580,124 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "413": { $ref: "#/components/responses/TooLarge" }
 
+  /files/{fileId}/assets:
+    parameters:
+      - $ref: "#/components/parameters/FileId"
+    post:
+      tags: [assets]
+      operationId: uploadImage
+      summary: Upload an image used in the file (editors)
+      description: |
+        The body is the image itself: PNG, JPEG, GIF, WebP or AVIF, checked
+        by its bytes, at most 20 MB by default (FIDMA_MAX_IMAGE_MB). Images
+        are stored once per content; the hash is the SHA-256 of the bytes.
+      x-fidma-ticket: F-09
+      requestBody:
+        required: true
+        content:
+          image/*:
+            schema: { type: string, format: binary }
+      responses:
+        "201":
+          description: Stored
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Asset" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "415": { $ref: "#/components/responses/BadRequest" }
+  /files/{fileId}/assets/{hash}:
+    parameters:
+      - $ref: "#/components/parameters/FileId"
+      - $ref: "#/components/parameters/Hash"
+    get:
+      tags: [assets]
+      operationId: getFileAsset
+      summary: An image used in the file, or a font of its team
+      description: Served with an ETag of the hash and an immutable cache lifetime.
+      x-fidma-ticket: F-09
+      responses:
+        "200":
+          description: The content
+          content:
+            image/*:
+              schema: { type: string, format: binary }
+            font/*:
+              schema: { type: string, format: binary }
+        "304": { description: Not modified }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /files/{fileId}/fonts:
+    parameters:
+      - $ref: "#/components/parameters/FileId"
+    get:
+      tags: [assets]
+      operationId: listFileFonts
+      summary: Fonts of the file's team, with URLs the file's viewers can load
+      x-fidma-ticket: F-09
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Font" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /teams/{teamId}/fonts:
+    parameters:
+      - $ref: "#/components/parameters/TeamId"
+    get:
+      tags: [assets]
+      operationId: listTeamFonts
+      x-fidma-ticket: F-09
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Font" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      tags: [assets]
+      operationId: uploadFont
+      summary: Add a font to the team (editors)
+      description: The body is the font file (WOFF2, WOFF, TTF or OTF), at most 10 MB by default.
+      x-fidma-ticket: F-09
+      parameters:
+        - { name: family, in: query, required: true, schema: { type: string, maxLength: 100 } }
+        - { name: weight, in: query, schema: { type: integer, minimum: 1, maximum: 1000, default: 400 } }
+        - { name: style, in: query, schema: { type: string, enum: [normal, italic], default: normal } }
+      requestBody:
+        required: true
+        content:
+          font/*:
+            schema: { type: string, format: binary }
+      responses:
+        "201":
+          description: Added
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Font" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+  /teams/{teamId}/fonts/{hash}:
+    parameters:
+      - $ref: "#/components/parameters/TeamId"
+      - $ref: "#/components/parameters/Hash"
+    delete:
+      tags: [assets]
+      operationId: deleteFont
+      x-fidma-ticket: F-09
+      responses:
+        "204": { description: Removed }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   /{resource}/{resourceId}/members:
     parameters:
       - $ref: "#/components/parameters/Resource"
@@ -737,6 +856,12 @@ components:
       in: path
       required: true
       schema: { type: string, format: uuid }
+    Hash:
+      name: hash
+      in: path
+      required: true
+      description: SHA-256 of the content, in lowercase hex
+      schema: { type: string, pattern: "^[0-9a-f]{64}$" }
     Limit:
       name: limit
       in: query
@@ -966,6 +1091,27 @@ components:
         files:
           type: array
           items: { $ref: "#/components/schemas/File" }
+
+    Asset:
+      type: object
+      required: [hash, kind, contentType, size, url]
+      properties:
+        hash: { type: string }
+        kind: { type: string, enum: [image, font] }
+        contentType: { type: string }
+        size: { type: integer }
+        url:
+          type: string
+          description: Where the file's viewers load it; empty in team font lists
+    Font:
+      allOf:
+        - $ref: "#/components/schemas/Asset"
+        - type: object
+          required: [family, weight, style]
+          properties:
+            family: { type: string }
+            weight: { type: integer }
+            style: { type: string, enum: [normal, italic] }
 
     Member:
       type: object

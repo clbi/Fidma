@@ -10,6 +10,20 @@ import (
 	"github.com/google/uuid"
 )
 
+type Asset struct {
+	Hash        string    `json:"hash"`
+	Kind        string    `json:"kind"`
+	ContentType string    `json:"contentType"`
+	Size        int64     `json:"size"`
+	Backend     string    `json:"backend"`
+	CreatedAt   time.Time `json:"createdAt"`
+}
+
+type AssetBlob struct {
+	Hash string `json:"hash"`
+	Data []byte `json:"data"`
+}
+
 type AuditLog struct {
 	ID         int64         `json:"id"`
 	At         time.Time     `json:"at"`
@@ -34,6 +48,13 @@ type File struct {
 	TrashedAt     *time.Time    `json:"trashedAt"`
 	Thumbnail     []byte        `json:"thumbnail"`
 	ThumbnailType string        `json:"thumbnailType"`
+}
+
+type FileAsset struct {
+	FileID    uuid.UUID     `json:"fileId"`
+	Hash      string        `json:"hash"`
+	CreatedBy uuid.NullUUID `json:"createdBy"`
+	CreatedAt time.Time     `json:"createdAt"`
 }
 
 type FileMember struct {
@@ -130,6 +151,16 @@ type Team struct {
 	CreatedBy uuid.NullUUID `json:"createdBy"`
 	CreatedAt time.Time     `json:"createdAt"`
 	UpdatedAt time.Time     `json:"updatedAt"`
+}
+
+type TeamFont struct {
+	TeamID    uuid.UUID     `json:"teamId"`
+	Hash      string        `json:"hash"`
+	Family    string        `json:"family"`
+	Weight    int32         `json:"weight"`
+	Style     string        `json:"style"`
+	CreatedBy uuid.NullUUID `json:"createdBy"`
+	CreatedAt time.Time     `json:"createdAt"`
 }
 
 type TeamMember struct {

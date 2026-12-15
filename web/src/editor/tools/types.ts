@@ -1,5 +1,5 @@
 /** What every canvas tool shares: pointer input and the editor objects it acts on. */
-import type { Rect, Scene, SpatialIndex } from '../../canvas'
+import type { Rect, Scene, SpatialIndex, Viewport } from '../../canvas'
 import type { FileDoc } from '../../doc/file.ts'
 import type { NodeId, Vec2 } from '../../doc/schema.ts'
 import type { Selection } from '../selection.ts'
@@ -31,6 +31,8 @@ export interface ToolContext {
   setTool?: (tool: ToolId) => void
   /** Starts editing a text node, with the caret at a world point or everything selected. */
   editText?: (id: NodeId, at: Vec2 | 'all') => void
+  /** Enters vector edit mode for a vector node. */
+  editVector?: (id: NodeId) => void
 }
 
 /** A tool that handles pointer input on the canvas. */
@@ -50,6 +52,10 @@ export interface CanvasTool {
   readonly transforming: boolean
   /** 'idle' when no gesture is going on. */
   readonly gesture: string
+  /** Extra drawing on the overlay, in CSS pixels of the canvas host. */
+  drawOverlay?(ctx: CanvasRenderingContext2D, viewport: Viewport): void
+  /** Ends work that outlives a drag (a path being drawn). True when there was some. */
+  finish?(opts?: { keepTool?: boolean }): boolean
 }
 
 /** Pixels the pointer must travel before a press becomes a drag. */

@@ -12,6 +12,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/clbi/fidma/internal/apispec"
+	"github.com/clbi/fidma/internal/assets"
 	"github.com/clbi/fidma/internal/auth"
 	"github.com/clbi/fidma/internal/config"
 	"github.com/clbi/fidma/internal/workspace"
@@ -64,6 +65,8 @@ func fullServer() *Server {
 	s := New(Deps{})
 	auth.New(config.Config{LocalAccounts: true}, nil, slog.New(slog.DiscardHandler)).Register(s)
 	workspace.New(nil, slog.New(slog.DiscardHandler), "").Register(s)
+	stores, _ := assets.NewStores("db", nil)
+	assets.New(nil, slog.New(slog.DiscardHandler), stores, assets.Limits{}).Register(s)
 	return s
 }
 
@@ -73,6 +76,9 @@ func examplePath(p string) string {
 	return pathParam.ReplaceAllStringFunc(p, func(m string) string {
 		if m == "{resource}" {
 			return "files"
+		}
+		if m == "{hash}" {
+			return strings.Repeat("a", 64)
 		}
 		return "00000000-0000-0000-0000-000000000000"
 	})

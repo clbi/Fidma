@@ -47,6 +47,25 @@ type Config struct {
 	BootstrapAdminEmail string
 	// SessionTTL is how long a browser session lasts without activity.
 	SessionTTL time.Duration
+
+	// AssetStorage is where new images and fonts go: db or s3.
+	AssetStorage string
+	// S3 configures an S3-compatible bucket; an empty bucket means none.
+	S3 S3Config
+	// MaxImageBytes and MaxFontBytes limit uploads.
+	MaxImageBytes int64
+	MaxFontBytes  int64
+}
+
+// S3Config configures an S3-compatible bucket (AWS S3, MinIO, R2, Ceph).
+type S3Config struct {
+	Endpoint        string
+	Region          string
+	Bucket          string
+	AccessKeyID     string
+	SecretAccessKey string
+	PathStyle       bool
+	Prefix          string
 }
 
 // OIDCProvider configures one OpenID Connect identity provider. Fidma uses
@@ -120,6 +139,10 @@ func load(getenv func(string) string) (Config, error) {
 	}
 	if c.LocalAccounts, err = parseBool(getenv("FIDMA_LOCAL_ACCOUNTS"), len(c.OIDCProviders) == 0); err != nil {
 		return c, fmt.Errorf("FIDMA_LOCAL_ACCOUNTS: %w", err)
+	}
+
+	if err := loadAssets(&c, getenv); err != nil {
+		return c, err
 	}
 
 	if c.DatabaseURL == "" {
@@ -229,4 +252,49 @@ func loadProviders(getenv func(string) string) ([]OIDCProvider, error) {
 		out = append(out, p)
 	}
 	return out, nil
+}
+
+// loadAssets reads FIDMA_ASSET_STORAGE, FIDMA_S3_* and the upload limits.
+func loadAssets(c *Config, getenv func(string) string) error {
+	c.S3 = S3Config{
+		Endpoint:        strings.TrimSpace(getenv("FIDMA_S3_ENDPOINT")),
+		Region:          strings.TrimSpace(getenv("FIDMA_S3_REGION")),
+		Bucket:          strings.TrimSpace(getenv("FIDMA_S3_BUCKET")),
+		AccessKeyID:     strings.TrimSpace(getenv("FIDMA_S3_ACCESS_KEY_ID")),
+		SecretAccessKey: strings.TrimSpace(getenv("FIDMA_S3_SECRET_ACCESS_KEY")),
+		Prefix:          getenv("FIDMA_S3_PREFIX"),
+	}
+	var err error
+	if c.S3.PathStyle, err = parseBool(getenv("FIDMA_S3_PATH_STYLE"), false); err != nil {
+		return fmt.Errorf("FIDMA_S3_PATH_STYLE: %w", err)
+	}
+	if c.S3.Bucket != "" && (c.S3.Endpoint == "" || c.S3.AccessKeyID == "" || c.S3.SecretAccessKey == "") {
+		return fmt.Errorf("FIDMA_S3_BUCKET needs FIDMA_S3_ENDPOINT, FIDMA_S3_ACCESS_KEY_ID and FIDMA_S3_SECRET_ACCESS_KEY")
+	}
+	fallback := "db"
+	if c.S3.Bucket != "" {
+		fallback = "s3"
+	}
+	c.AssetStorage = strings.ToLower(valueOr(getenv("FIDMA_ASSET_STORAGE"), fallback))
+	switch c.AssetStorage {
+	case "db":
+	case "s3":
+		if c.S3.Bucket == "" {
+			return fmt.Errorf("FIDMA_ASSET_STORAGE=s3 needs FIDMA_S3_BUCKET")
+		}
+	default:
+		return fmt.Errorf("FIDMA_ASSET_STORAGE must be db or s3")
+	}
+	for _, l := range []struct {
+		name string
+		dst  *int64
+		def  int64
+	}{{"FIDMA_MAX_IMAGE_MB", &c.MaxImageBytes, 20}, {"FIDMA_MAX_FONT_MB", &c.MaxFontBytes, 10}} {
+		mb, err := strconv.ParseInt(valueOr(getenv(l.name), strconv.FormatInt(l.def, 10)), 10, 64)
+		if err != nil || mb < 1 || mb > 1024 {
+			return fmt.Errorf("%s must be 1 to 1024", l.name)
+		}
+		*l.dst = mb << 20
+	}
+	return nil
 }

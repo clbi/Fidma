@@ -68,6 +68,14 @@ FIDMA_OIDC_ENTRA_CLIENT_SECRET=<secret>
 A sign-in links to an existing user only by a verified email, and a user who
 already signs in through one provider is never taken over by another.
 
+Images and fonts are stored by their SHA-256 hash, in Postgres by default or
+in an S3-compatible bucket (`FIDMA_ASSET_STORAGE=s3`, with
+`FIDMA_S3_ENDPOINT`, `FIDMA_S3_REGION`, `FIDMA_S3_BUCKET`,
+`FIDMA_S3_ACCESS_KEY_ID`, `FIDMA_S3_SECRET_ACCESS_KEY`, and optionally
+`FIDMA_S3_PREFIX` and `FIDMA_S3_PATH_STYLE`). Uploads are limited by
+`FIDMA_MAX_IMAGE_MB` (20) and `FIDMA_MAX_FONT_MB` (10). Assets no file or
+team uses any more are removed after a day.
+
 `/healthz` answers while the process runs; `/readyz` also checks the
 database and fails while the server shuts down.
 

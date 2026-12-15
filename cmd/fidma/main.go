@@ -26,6 +26,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/clbi/fidma/internal/access"
+	"github.com/clbi/fidma/internal/assets"
 	"github.com/clbi/fidma/internal/auth"
 	"github.com/clbi/fidma/internal/buildinfo"
 	"github.com/clbi/fidma/internal/config"
@@ -134,7 +135,12 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready chan<
 	})
 	authSvc.Register(handler)
 	workspace.New(pool, log, cfg.BaseURL).Register(handler)
-	go housekeeping(ctx, log, authSvc.Cleanup)
+	assetSvc, err := newAssets(cfg, pool, log)
+	if err != nil {
+		return err
+	}
+	assetSvc.Register(handler)
+	go housekeeping(ctx, log, authSvc.Cleanup, assetSvc.Cleanup)
 	srv := &http.Server{
 		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
@@ -212,6 +218,23 @@ func fileRoomAccess(pool *pgxpool.Pool) room.Authorize {
 			CanEdit: role.Can(access.Editor),
 		}, nil
 	}
+}
+
+// newAssets sets up image and font storage.
+func newAssets(cfg config.Config, pool *pgxpool.Pool, log *slog.Logger) (*assets.Service, error) {
+	var s3 *assets.S3
+	if cfg.S3.Bucket != "" {
+		var err error
+		s3, err = assets.NewS3(assets.S3Config(cfg.S3))
+		if err != nil {
+			return nil, err
+		}
+	}
+	stores, err := assets.NewStores(cfg.AssetStorage, s3)
+	if err != nil {
+		return nil, err
+	}
+	return assets.New(pool, log, stores, assets.Limits{Image: cfg.MaxImageBytes, Font: cfg.MaxFontBytes}), nil
 }
 
 // housekeeping runs periodic cleanup until ctx ends.
