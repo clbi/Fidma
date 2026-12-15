@@ -116,7 +116,7 @@ func TestInvalid(t *testing.T) {
 
 func TestTimeout(t *testing.T) {
 	r := newRuntime(t, 1)
-	ctx, cancel := context.WithTimeout(context.Background(), time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	defer cancel()
 	ops := make([]Op, 20000)
 	for i := range ops {

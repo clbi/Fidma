@@ -104,3 +104,13 @@ jobs:
       - name: Server log
         if: always()
         run: docker logs fidma || true
+
+  # Publish the image for main only when every check passed.
+  release:
+    needs: [web, go, sqlc, image]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/release.yml
+    secrets: inherit

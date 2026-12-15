@@ -143,8 +143,15 @@ func (r *Runtime) Run(ctx context.Context, fileID string, log room.Stored, req R
 	var v *vm
 	select {
 	case v = <-slot:
-	case <-ctx.Done():
-		return Result{}, ctx.Err()
+	default:
+		select {
+		case v = <-slot:
+		case <-ctx.Done():
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				return Result{}, ErrTimeout
+			}
+			return Result{}, ctx.Err()
+		}
 	}
 	keep := true
 	defer func() {
