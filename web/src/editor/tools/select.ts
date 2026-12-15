@@ -6,11 +6,15 @@
  * Modifiers: Shift adds to or removes from the selection, locks moves to an
  * axis, keeps the aspect ratio while resizing and snaps rotation to 15°.
  * Alt resizes from the center. Cmd/Ctrl click selects the deepest node.
- * Double click selects one level deeper.
+ * Double click selects one level deeper. Moves and resizes snap to the
+ * edges and centers of nearby layers (E-09); Cmd/Ctrl while dragging turns
+ * snapping off.
  */
-import { rectFromPoints, Scene, type Rect } from '../../canvas'
+import { rectFromPoints, Scene, unionRects, type Rect, type Viewport } from '../../canvas'
 import type { FileDoc, NodePatch } from '../../doc/file.ts'
 import type { NodeId, Vec2 } from '../../doc/schema.ts'
+import { scaleNetwork } from '../vector.ts'
+import { drawGuides, SNAP_PIXELS, snapPoint, snapRect, snapTargets, type Guide } from '../snap.ts'
 import { DRAG_THRESHOLD, type CanvasTool, type ToolContext, type ToolPointer } from './types.ts'
 import {
   angleAround,
@@ -41,8 +45,8 @@ export const ROTATE_SNAP = 15
 type State =
   | { kind: 'idle' }
   | { kind: 'press'; start: ToolPointer; collapseTo: NodeId | null; canMove: boolean }
-  | { kind: 'move'; start: ToolPointer; base: Scene; ids: NodeId[] }
-  | { kind: 'resize'; base: Scene; ids: NodeId[]; frame: SelectionFrame; handle: HandleKind }
+  | { kind: 'move'; start: ToolPointer; base: Scene; ids: NodeId[]; bounds: Rect | null; targets: Rect[] }
+  | { kind: 'resize'; base: Scene; ids: NodeId[]; frame: SelectionFrame; handle: HandleKind; targets: Rect[] }
   | { kind: 'rotate'; base: Scene; ids: NodeId[]; center: Vec2; startAngle: number }
   | { kind: 'marquee'; start: ToolPointer; base: NodeId[]; rect: Rect }
 
@@ -53,6 +57,8 @@ export class SelectTool implements CanvasTool {
   hover: NodeId | null = null
   /** Frame handle under the pointer while idle. */
   hoverFrame: FrameHit | null = null
+  /** Smart guides of the move or resize in progress. */
+  guides: Guide[] = []
 
   constructor(ctx: ToolContext) {
     this.ctx = ctx
@@ -87,7 +93,8 @@ export class SelectTool implements CanvasTool {
     const frame = selectionFrame(scene, selection.list)
     const frameHit = frame ? this.hitFrame(frame, p.world) : null
     if (frame && frameHit?.type === 'resize') {
-      this.state = { kind: 'resize', base: this.snapshot(), ids: this.movable(), frame, handle: frameHit.handle }
+      const ids = this.movable()
+      this.state = { kind: 'resize', base: this.snapshot(), ids, frame, handle: frameHit.handle, targets: snapTargets(scene, this.ctx.pageId(), ids) }
       return
     }
     if (frame && frameHit?.type === 'rotate') {
@@ -152,18 +159,41 @@ export class SelectTool implements CanvasTool {
         if (dist < DRAG_THRESHOLD || !s.canMove) return
         const ids = this.movable()
         if (ids.length === 0) return
-        this.state = { kind: 'move', start: s.start, base: this.snapshot(), ids }
+        const { scene } = this.ctx
+        const bounds = unionRects(ids.map((id) => scene.worldBounds(id)))
+        this.state = { kind: 'move', start: s.start, base: this.snapshot(), ids, bounds, targets: snapTargets(scene, this.ctx.pageId(), ids) }
         this.move(p)
         return
       }
       case 'move': {
-        const delta = { x: p.world.x - s.start.world.x, y: p.world.y - s.start.world.y }
-        this.write(moveNodes(s.base, s.ids, delta, { shift: p.shift }))
+        let delta = { x: p.world.x - s.start.world.x, y: p.world.y - s.start.world.y }
+        // Shift locks the move to its larger axis.
+        const axes = !p.shift ? { x: true, y: true } : Math.abs(delta.x) >= Math.abs(delta.y) ? { x: true, y: false } : { x: false, y: true }
+        delta = { x: axes.x ? delta.x : 0, y: axes.y ? delta.y : 0 }
+        this.guides = []
+        if (!p.mod && s.bounds) {
+          const b = s.bounds
+          const moved = { minX: b.minX + delta.x, maxX: b.maxX + delta.x, minY: b.minY + delta.y, maxY: b.maxY + delta.y }
+          const snap = snapRect(moved, s.targets, SNAP_PIXELS / this.ctx.zoom(), axes)
+          delta = { x: delta.x + snap.dx, y: delta.y + snap.dy }
+          this.guides = snap.guides
+        }
+        this.write(moveNodes(s.base, s.ids, delta))
         return
       }
       case 'resize': {
-        const box = resizeBox(s.frame, s.handle, p.world, { shift: p.shift, alt: p.alt })
-        this.write(resizeNodes(s.base, s.ids, s.frame, box))
+        let point = p.world
+        this.guides = []
+        const m = s.frame.matrix
+        // Only an axis-aligned frame snaps: its edges are the lines that snap.
+        if (!p.mod && Math.abs(m[1]) < 1e-9 && Math.abs(m[2]) < 1e-9) {
+          const axes = { x: /[we]/.test(s.handle), y: /[ns]/.test(s.handle) }
+          const snap = snapPoint(point, s.targets, SNAP_PIXELS / this.ctx.zoom(), axes)
+          point = snap.point
+          this.guides = snap.guides
+        }
+        const box = resizeBox(s.frame, s.handle, point, { shift: p.shift, alt: p.alt })
+        this.write(resizeNodes(s.base, s.ids, s.frame, box), s.base)
         return
       }
       case 'rotate': {
@@ -196,6 +226,7 @@ export class SelectTool implements CanvasTool {
     const s = this.state
     if (s.kind === 'press' && s.collapseTo) this.ctx.selection.set([s.collapseTo])
     this.state = { kind: 'idle' }
+    this.guides = []
     this.updateHover(p)
     this.ctx.invalidate()
   }
@@ -203,7 +234,12 @@ export class SelectTool implements CanvasTool {
   /** Ends a gesture without a pointer up, e.g. on Escape or lost capture. Edits made so far stay. */
   cancel(): void {
     this.state = { kind: 'idle' }
+    this.guides = []
     this.ctx.invalidate()
+  }
+
+  drawOverlay(ctx: CanvasRenderingContext2D, viewport: Viewport): void {
+    drawGuides(ctx, viewport, this.guides)
   }
 
   /** Leaves hover state when the pointer leaves the canvas. */
@@ -283,15 +319,28 @@ export class SelectTool implements CanvasTool {
     return Scene.fromNodes(nodes, scene.pages)
   }
 
-  private write(patches: Patches): void {
-    writePatches(this.ctx.file, patches)
+  private write(patches: Patches, base?: Scene): void {
+    writePatches(this.ctx.file, patches, base)
   }
 }
 
-/** Writes transform patches to the file as one transaction. */
-export function writePatches(file: FileDoc, patches: Patches): void {
+/**
+ * Writes transform patches to the file as one transaction. A vector whose
+ * size changes gets its network scaled to match, from its state in `base`
+ * (the scene at the start of a drag) or else its current state.
+ */
+export function writePatches(file: FileDoc, patches: Patches, base?: Scene): void {
   file.transact(() => {
-    for (const [id, patch] of patches) file.update(id, patch as NodePatch<'rectangle'>)
+    for (const [id, patch] of patches) {
+      const from = base?.get(id) ?? file.node(id)
+      if (from?.type === 'vector' && (patch.width !== undefined || patch.height !== undefined)) {
+        const sx = patch.width !== undefined && from.width > 1e-9 ? patch.width / from.width : 1
+        const sy = patch.height !== undefined && from.height > 1e-9 ? patch.height / from.height : 1
+        file.update(id, { ...patch, vectorNetwork: scaleNetwork(from.vectorNetwork, sx, sy) } as NodePatch<'vector'>)
+        continue
+      }
+      file.update(id, patch as NodePatch<'rectangle'>)
+    }
   })
 }
 

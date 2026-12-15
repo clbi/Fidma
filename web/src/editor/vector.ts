@@ -34,6 +34,16 @@ export function translateNetwork(net: VectorNetwork, d: Vec2): VectorNetwork {
   return { ...net, vertices: net.vertices.map((v) => ({ ...v, x: v.x + d.x, y: v.y + d.y })) }
 }
 
+/** Scales the network around 0,0, tangents included. */
+export function scaleNetwork(net: VectorNetwork, sx: number, sy: number): VectorNetwork {
+  const scale = (v: Vec2): Vec2 => ({ x: v.x * sx, y: v.y * sy })
+  return {
+    ...net,
+    vertices: net.vertices.map((v) => ({ ...v, x: v.x * sx, y: v.y * sy })),
+    segments: net.segments.map((s) => ({ ...s, tangentStart: scale(s.tangentStart), tangentEnd: scale(s.tangentEnd) })),
+  }
+}
+
 /**
  * Moves the network so its bounds start at 0,0. Returns the moved network,
  * where its old 0,0 went (`offset`, to add to the node position) and its size.

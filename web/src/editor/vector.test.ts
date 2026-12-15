@@ -6,6 +6,7 @@ import { booleanNodes, flattenNodes, writeNetwork } from './path-ops.ts'
 import { bindScene } from './scene-binding.ts'
 import { Selection } from './selection.ts'
 import { PenTool, penNetwork } from './tools/pen.ts'
+import { writePatches } from './tools/select.ts'
 import type { ToolContext, ToolPointer } from './tools/types.ts'
 import { deleteVertices, networkBounds, normalizeNetwork, setTangent, shapeToNetwork } from './vector.ts'
 
@@ -184,5 +185,27 @@ describe('path operations', () => {
     const v = file.addNode('vector', { parentId: page }, { x: 10, y: 10, width: 10, height: 10, vectorNetwork: square })
     writeNetwork(file, v.id, { ...square, vertices: square.vertices.map((p, i) => (i === 2 ? { x: 30, y: 10 } : p)) })
     expect(file.node(v.id)).toMatchObject({ x: 10, y: 10, width: 30, height: 10 })
+  })
+})
+
+describe('resizing a vector', () => {
+  test('writePatches scales the network with the box', () => {
+    const file = FileDoc.create()
+    const page = file.addPage({ name: 'P' })
+    const net = {
+      vertices: [
+        { x: 0, y: 0 },
+        { x: 10, y: 20 },
+      ],
+      segments: [{ start: 0, end: 1, tangentStart: { x: 2, y: 0 }, tangentEnd: { x: 0, y: -4 } }],
+      regions: [],
+    }
+    const v = file.addNode('vector', { parentId: page.id }, { width: 10, height: 20, vectorNetwork: net })
+    writePatches(file, new Map([[v.id, { width: 20, height: 10 }]]))
+    const out = file.node(v.id)
+    if (out?.type !== 'vector') throw new Error('not a vector')
+    expect(out.vectorNetwork.vertices[1]).toMatchObject({ x: 20, y: 10 })
+    expect(out.vectorNetwork.segments[0].tangentStart).toEqual({ x: 4, y: 0 })
+    expect(out.vectorNetwork.segments[0].tangentEnd).toEqual({ x: 0, y: -2 })
   })
 })
