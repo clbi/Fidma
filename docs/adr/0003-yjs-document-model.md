@@ -53,6 +53,28 @@ summary.
   first page at their stored index. Repairs are not written back by the
   reader.
 
+## Binding in detail (D-02)
+
+`web/src/doc/file.ts` has `FileDoc`, the only code that touches the shared
+types; `web/src/doc/local.ts` keeps a copy in IndexedDB (`y-indexeddb`,
+database `fidma-file-<fileId>`) so an open file reloads offline.
+
+- `FileDoc.create` makes a new file (schema version and one page). It runs
+  once, when the file is created; a client opening an existing file starts
+  from an empty doc and fills it from storage and the room.
+- Reads return plain node objects with defaults filled in, cached until the
+  node changes. The tree from `buildTree` is cached until a node is added,
+  removed or moved, or the page list changes.
+- Writes (`addNode`, `addPage`, `update`, `move`, `movePage`, `remove`) carry
+  `FileDoc.localOrigin`, which the undo manager (D-05) tracks. `remove`
+  deletes the subtree; the last page cannot be deleted.
+- `onChange` fires once per transaction with the node ids that changed or
+  were removed, the fields written per node (`*` for a whole node), whether
+  the structure changed, and whether the change was local.
+- `repairTree` writes the repairs `buildTree` made as ordinary edits.
+- A doc with a newer `schemaVersion` than the client is refused with
+  `FileVersionError`.
+
 ## Consequences
 - Server code stays small and generic; all design logic is in the browser.
 - Server-side features that need the content (MCP, thumbnails, search) load
