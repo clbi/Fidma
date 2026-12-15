@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { FileDoc } from '../doc/file.ts'
+import { FileAssets, LocalAssetStore, ServerAssetStore } from './assets.ts'
 import { CanvasHost } from './CanvasHost.tsx'
 import { EditorProvider } from './context.tsx'
 import { EditorCanvas } from './EditorCanvas.tsx'
@@ -58,6 +59,8 @@ function Layout({ fileId, openFile }: { fileId: string; openFile: FileOpener }) 
   const showUI = useEditorState(store, (s) => s.showUI)
   const loaded = useOpenFile(fileId, openFile)
   const [selection] = useState(() => new Selection())
+  // Images stay in this browser and go to the server's asset storage when the file is there.
+  const [assets] = useState(() => new FileAssets(new LocalAssetStore(), new ServerAssetStore(fileId)))
 
   useShortcuts([
     ...tools.flatMap((tool) =>
@@ -79,7 +82,7 @@ function Layout({ fileId, openFile }: { fileId: string; openFile: FileOpener }) 
       <div className="flex min-h-0 flex-1">
         {showUI && <LeftPanel file={loaded.status === 'ready' ? loaded.file : null} selection={selection} />}
         {loaded.status === 'ready' ? (
-          <EditorCanvas file={loaded.file} selection={selection} />
+          <EditorCanvas file={loaded.file} selection={selection} assets={assets} />
         ) : (
           <div className="relative flex min-w-0 flex-1">
             <CanvasHost />
