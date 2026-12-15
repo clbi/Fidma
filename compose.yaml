@@ -1,6 +1,8 @@
 # Local development and demo: Postgres plus Fidma built from source.
 #   docker compose up -d postgres   database only (make db), for `make run`
 #   docker compose --profile app up --build   everything, on http://localhost:8080
+name: fidma
+
 services:
   postgres:
     image: postgres:16-alpine

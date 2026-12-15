@@ -88,7 +88,7 @@ jobs:
       - name: Smoke test with Postgres
         run: |
           docker compose up -d --wait postgres
-          docker run -d --name fidma --network "$(basename "$PWD")_default" \
+          docker run -d --name fidma --network fidma_default \
             -e FIDMA_DATABASE_URL='postgres://fidma:fidma@postgres:5432/fidma?sslmode=disable' \
             -p 8080:8080 fidma:ci
           for i in $(seq 1 30); do
