@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { EditorContext, type EditorContextValue } from './editor-context.ts'
+import { EditorActions, EditorContext, type EditorContextValue } from './editor-context.ts'
 import { ShortcutRegistry } from './shortcuts.ts'
 import { createEditorStore } from './store.ts'
 
@@ -11,6 +11,7 @@ export function EditorProvider({ children, mac }: { children: ReactNode; mac?: b
   const [value] = useState<EditorContextValue>(() => ({
     store: createEditorStore(),
     shortcuts: new ShortcutRegistry({ mac }),
+    actions: new EditorActions(),
   }))
   const { shortcuts } = value
 

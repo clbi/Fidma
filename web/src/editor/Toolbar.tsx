@@ -18,7 +18,7 @@ export function Toolbar({ fileName }: { fileName: string }) {
             key={tool.id}
             type="button"
             aria-pressed={active === tool.id}
-            title={`${tool.label} (${formatCombo(tool.keys)})`}
+            title={tool.keys ? `${tool.label} (${formatCombo(tool.keys)})` : tool.label}
             onClick={() => store.set({ tool: tool.id })}
             className={`h-8 rounded px-2 text-xs ${
               active === tool.id ? 'bg-sky-600 text-white' : 'text-slate-300 hover:bg-slate-800'

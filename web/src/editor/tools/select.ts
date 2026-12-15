@@ -8,10 +8,10 @@
  * Alt resizes from the center. Cmd/Ctrl click selects the deepest node.
  * Double click selects one level deeper.
  */
-import { rectFromPoints, Scene, type Rect, type SpatialIndex } from '../../canvas'
+import { rectFromPoints, Scene, type Rect } from '../../canvas'
 import type { FileDoc, NodePatch } from '../../doc/file.ts'
 import type { NodeId, Vec2 } from '../../doc/schema.ts'
-import type { Selection } from '../selection.ts'
+import { DRAG_THRESHOLD, type CanvasTool, type ToolContext, type ToolPointer } from './types.ts'
 import {
   angleAround,
   frameCenter,
@@ -29,36 +29,12 @@ import {
   type SelectionFrame,
 } from '../transform.ts'
 
-export interface ToolPointer {
-  /** Pointer in world (page) coordinates. */
-  world: Vec2
-  /** Pointer in CSS pixels of the canvas host. */
-  screen: Vec2
-  shift: boolean
-  alt: boolean
-  /** Cmd on macOS, Ctrl elsewhere. */
-  mod: boolean
-  /** 1 for a single click, 2 for a double click (PointerEvent.detail). */
-  clicks: number
-}
-
-export interface SelectToolContext {
-  file: FileDoc
-  scene: Scene
-  index: SpatialIndex
-  selection: Selection
-  pageId: () => NodeId
-  zoom: () => number
-  /** Asks for a redraw of the overlay. */
-  invalidate: () => void
-}
-
+export type { ToolPointer } from './types.ts'
 /** Sizes in CSS pixels. */
 export const HANDLE_SIZE = 8
 const HANDLE_HIT = 6
 const EDGE_HIT = 4
 const ROTATE_HIT = 20
-const DRAG_THRESHOLD = 3
 const HIT_TOLERANCE = 3
 export const ROTATE_SNAP = 15
 
@@ -70,15 +46,15 @@ type State =
   | { kind: 'rotate'; base: Scene; ids: NodeId[]; center: Vec2; startAngle: number }
   | { kind: 'marquee'; start: ToolPointer; base: NodeId[]; rect: Rect }
 
-export class SelectTool {
-  private readonly ctx: SelectToolContext
+export class SelectTool implements CanvasTool {
+  private readonly ctx: ToolContext
   private state: State = { kind: 'idle' }
   /** Node under the pointer while idle, outlined on the overlay. */
   hover: NodeId | null = null
   /** Frame handle under the pointer while idle. */
   hoverFrame: FrameHit | null = null
 
-  constructor(ctx: SelectToolContext) {
+  constructor(ctx: ToolContext) {
     this.ctx = ctx
   }
 

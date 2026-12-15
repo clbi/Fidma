@@ -1,12 +1,11 @@
 /**
  * Opens a file for the editor. Until the files API (F-07) and the room
  * (D-03) exist, files live only in this browser: IndexedDB when it is there,
- * memory otherwise. A file with no pages gets one, with a few shapes to try
- * selection on, until the shape tools (E-04) land.
+ * memory otherwise. A file with no pages gets its first page.
  */
 import { FileDoc } from '../doc/file.ts'
 import { openLocalFile } from '../doc/local.ts'
-import { DOC_KEYS, SCHEMA_VERSION, solid } from '../doc/schema.ts'
+import { DOC_KEYS, SCHEMA_VERSION } from '../doc/schema.ts'
 
 export interface OpenFile {
   file: FileDoc
@@ -66,29 +65,11 @@ async function openFresh(fileId: string): Promise<{ file: FileDoc; close: () => 
   return { file: local.file, close: () => void local.close() }
 }
 
-/** Gives an empty file its first page and sample shapes. */
+/** Gives an empty file its first page. */
 export function seedIfEmpty(file: FileDoc): void {
   if (file.pages().length > 0) return
-  // The page in its own transaction: the tree is derived after each one.
-  const page = file.transact(() => {
-    file.ydoc.getMap(DOC_KEYS.meta).set('schemaVersion', SCHEMA_VERSION)
-    return file.addPage({ name: 'Page 1' })
-  })
-  // A frame enters the tree when its transaction ends, so its children follow in the next one.
-  const frame = file.addNode('frame', { parentId: page.id }, { name: 'Frame', x: 80, y: 80, width: 360, height: 240 })
   file.transact(() => {
-    file.addNode('rectangle', { parentId: frame.id }, {
-      name: 'Card', x: 24, y: 24, width: 140, height: 96, cornerRadius: 8,
-      fills: [solid({ r: 0.05, g: 0.6, b: 1, a: 1 })],
-    })
-    file.addNode('ellipse', { parentId: frame.id }, {
-      name: 'Dot', x: 200, y: 120, width: 80, height: 80,
-      fills: [solid({ r: 1, g: 0.75, b: 0.2, a: 1 })],
-    })
-    file.addNode('rectangle', { parentId: page.id }, {
-      name: 'Rectangle', x: 520, y: 120, width: 160, height: 120, rotation: 15,
-      fills: [solid({ r: 0.55, g: 0.35, b: 0.95, a: 1 })],
-    })
-    file.addNode('ellipse', { parentId: page.id }, { name: 'Ellipse', x: 560, y: 320, width: 120, height: 120 })
+    file.ydoc.getMap(DOC_KEYS.meta).set('schemaVersion', SCHEMA_VERSION)
+    file.addPage({ name: 'Page 1' })
   })
 }
