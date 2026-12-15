@@ -7,6 +7,7 @@ import { imageName, placeImages } from './place-image.ts'
 import { CanvasHost } from './CanvasHost.tsx'
 import { useEditor } from './hooks.ts'
 import { drawSelectionOverlay } from './overlay.ts'
+import { drawConnections } from '../output/prototype/overlay.ts'
 import { bindScene } from './scene-binding.ts'
 import type { Selection } from './selection.ts'
 import type { Shortcut } from './shortcuts.ts'
@@ -113,6 +114,7 @@ export function EditorCanvas({ file, selection, fileId, assets, presence, onCanv
           cull: (rect, page) => index.cull(rect, page),
           drawOverlay: (ctx, viewport: Viewport) => {
             if (presence) drawPresence(ctx, viewport, scene, engine.pageId, presence.snapshot.others)
+            if (store.get().rightTab === 'prototype') drawConnections(ctx, viewport, scene, engine.pageId, selection.list)
             const shown = active ?? chosen() ?? tool
             if (!shown) return
             // Rulers are drawn after this, so the highlight is current.
@@ -549,7 +551,13 @@ export function EditorCanvas({ file, selection, fileId, assets, presence, onCanv
         if (change.removed.size > 0) selection.retain((id) => scene.has(id))
       })
       let lastTool = store.get().tool
+      let lastTab = store.get().rightTab
       const unsubscribeStore = store.subscribe(() => {
+        if (store.get().rightTab !== lastTab) {
+          // Prototype connections show only with the prototype tab.
+          lastTab = store.get().rightTab
+          engine.invalidate()
+        }
         const toolNow = store.get().tool
         if (toolNow !== lastTool) {
           lastTool = toolNow

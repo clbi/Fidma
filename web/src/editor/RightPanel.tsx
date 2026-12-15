@@ -7,6 +7,7 @@ import { DesignPanel } from './DesignPanel.tsx'
 import { useSelection } from './use-doc.ts'
 import { HistoryPanel, type VersionApi } from './HistoryPanel.tsx'
 import { ExportSection } from '../output/ExportSection.tsx'
+import { PrototypePanel } from '../output/prototype/PrototypePanel.tsx'
 import type { ImageUrls } from '../output/export/run.ts'
 
 const tabs: { id: RightTab; label: string }[] = [
@@ -81,6 +82,8 @@ export function RightPanel({ file, selection, serverFileId, readOnly, versionApi
       <div role="tabpanel" className="flex-1 overflow-auto text-slate-400">
         {tab === 'history' && file && serverFileId ? (
           <HistoryPanel file={file} fileId={serverFileId} readOnly={readOnly} api={versionApi} />
+        ) : tab === 'prototype' && file && file.pages()[0] ? (
+          <PrototypePanel file={file} ids={selected} pageId={file.pages()[0].id} readOnly={readOnly} />
         ) : tab === 'design' && file && selected.length > 0 ? (
           <DesignPanel file={file} ids={selected} />
         ) : (
