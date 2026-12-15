@@ -13,6 +13,7 @@ import (
 
 	"github.com/clbi/fidma/internal/apispec"
 	"github.com/clbi/fidma/internal/assets"
+	"github.com/clbi/fidma/internal/assistant"
 	"github.com/clbi/fidma/internal/auth"
 	"github.com/clbi/fidma/internal/backup"
 	"github.com/clbi/fidma/internal/comments"
@@ -79,6 +80,7 @@ func fullServer() *Server {
 	notify.New(nil, nil, "").Register(s)
 	libraries.New(nil, nil).Register(s)
 	oauth.New(nil, slog.New(slog.DiscardHandler), "", false).Register(s)
+	(&assistant.Service{}).Register(s)
 	return s
 }
 

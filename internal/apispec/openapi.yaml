@@ -1255,7 +1255,6 @@ paths:
       operationId: assistantInfo
       summary: Whether the in-app assistant is on, and how to connect MCP clients
       x-fidma-ticket: O-06
-      x-fidma-planned: true
       responses:
         "200":
           description: OK
@@ -1273,14 +1272,15 @@ paths:
       description: |
         The client keeps the conversation and sends it with every turn. The
         answer streams as server-sent events: `text` (`{"delta"}`), `tool`
-        (`{"id", "name", "status", "input", "result"}`; status is `running`,
-        `done`, `failed` or `proposed`), `error` (`{"message"}`) and `done`
-        with the updated `messages` and, when tools that change the file wait
-        for the user, `pending`. To continue a pending turn, send the
-        messages, `pending` and `decisions` (tool use id to true or false).
-        Viewers get only the tools that read.
+        (`{"id", "name", "title", "status"}`; status is `running`, `done`,
+        `error` or `proposed`), `error` (`{"message"}`) and `done` with the
+        updated `messages`, `usage` and, when tools that change the file wait
+        for the user, `pending` (`{"results", "proposals"}`, each proposal
+        `{"toolUseId", "name", "title", "input", "summary"}`). To continue a
+        pending turn, send the messages, `pending` and `decisions` (tool use
+        id to true or false). Viewers get only the tools that read;
+        commenters also the comment tools.
       x-fidma-ticket: O-06
-      x-fidma-planned: true
       requestBody:
         required: true
         content:
@@ -2045,16 +2045,35 @@ components:
           items: { $ref: "#/components/schemas/AssistantBlock" }
     AssistantBlock:
       type: object
-      required: [type]
+      description: |
+        One part of a message; exactly one field is set. Send blocks back as
+        the `done` event returned them: `thinking` must reach the model
+        unchanged.
       properties:
-        type: { type: string, enum: [text, tool_use, tool_result] }
         text: { type: string }
-        id: { type: string, description: Tool use id (tool_use) }
-        name: { type: string, description: Tool name (tool_use) }
-        input: { type: object, description: Tool input (tool_use) }
-        toolUseId: { type: string, description: The tool use this answers (tool_result) }
-        content: { type: string, description: The result as text (tool_result) }
-        isError: { type: boolean }
+        toolUse:
+          type: object
+          required: [id, name, input]
+          properties:
+            id: { type: string }
+            name: { type: string }
+            input: { type: object }
+        toolResult:
+          type: object
+          required: [toolUseId, content]
+          properties:
+            toolUseId: { type: string }
+            content: { type: string, description: The result as text }
+            isError: { type: boolean }
+        thinking:
+          type: object
+          required: [provider]
+          description: The model's reasoning, kept for the next turn
+          properties:
+            provider: { type: string }
+            text: { type: string }
+            signature: { type: string }
+            redacted: { type: string }
     OAuthRequest:
       type: object
       required: [clientId, clientName, redirectUri, scope, write]

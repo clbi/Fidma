@@ -10,12 +10,16 @@ import { HistoryPanel, type VersionApi } from './HistoryPanel.tsx'
 import { ExportSection } from '../output/ExportSection.tsx'
 import { PrototypePanel } from '../output/prototype/PrototypePanel.tsx'
 import type { ImageUrls } from '../output/export/run.ts'
+import { AssistantPanel } from '../ai/AssistantPanel.tsx'
+import { assistantApi as defaultAssistantApi, type AssistantApi } from '../ai/assistant.ts'
+import { useEffect, useState } from 'react'
 
 const tabs: { id: RightTab; label: string }[] = [
   { id: 'design', label: 'Design' },
   { id: 'prototype', label: 'Prototype' },
   { id: 'inspect', label: 'Inspect' },
   { id: 'history', label: 'History' },
+  { id: 'assistant', label: 'AI' },
 ]
 
 export interface RightPanelProps {
@@ -27,15 +31,35 @@ export interface RightPanelProps {
   versionApi?: VersionApi
   /** Where images of the file load from, for export. */
   images?: ImageUrls
+  assistantApi?: AssistantApi
+}
+
+/** Whether the server has the assistant turned on; asked once per file. */
+function useAssistantEnabled(api: AssistantApi, fileId: string | undefined): boolean {
+  const [enabled, setEnabled] = useState(false)
+  useEffect(() => {
+    if (!fileId) return
+    let cancelled = false
+    api.info().then(
+      (info) => !cancelled && setEnabled(info.enabled),
+      () => !cancelled && setEnabled(false),
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [api, fileId])
+  return enabled && !!fileId
 }
 
 // Design, prototype, inspect and history tabs. The design tab shows the
-// selection's properties (E-09); history lists versions of a server file (D-07).
-export function RightPanel({ file, selection, serverFileId, readOnly, versionApi, images }: RightPanelProps) {
+// selection's properties (E-09); history lists versions of a server file (D-07);
+// the AI tab chats with the assistant about a server file (O-06).
+export function RightPanel({ file, selection, serverFileId, readOnly, versionApi, images, assistantApi = defaultAssistantApi }: RightPanelProps) {
   const { store, actions } = useEditor()
   const selected = useSelection(selection)
   const tab = useEditorState(store, (s) => s.rightTab)
   const tool = useEditorState(store, (s) => s.tool)
+  const assistant = useAssistantEnabled(assistantApi, serverFileId)
   if (tool === 'frame') {
     return (
       <aside aria-label="Properties" className="flex w-64 shrink-0 flex-col border-l border-slate-200 bg-white text-sm">
@@ -62,10 +86,11 @@ export function RightPanel({ file, selection, serverFileId, readOnly, versionApi
       </aside>
     )
   }
+  const wide = tab === 'assistant' && assistant
   return (
-    <aside aria-label="Properties" className="flex w-64 shrink-0 flex-col border-l border-slate-200 bg-white text-sm">
+    <aside aria-label="Properties" className={`flex ${wide ? 'w-80' : 'w-64'} shrink-0 flex-col border-l border-slate-200 bg-white text-sm`}>
       <div role="tablist" className="flex border-b border-slate-200 px-1">
-        {tabs.filter((t) => t.id !== 'history' || serverFileId).map((t) => (
+        {tabs.filter((t) => (t.id !== 'history' || serverFileId) && (t.id !== 'assistant' || assistant)).map((t) => (
           <button
             key={t.id}
             type="button"
@@ -81,7 +106,9 @@ export function RightPanel({ file, selection, serverFileId, readOnly, versionApi
         ))}
       </div>
       <div role="tabpanel" className="flex-1 overflow-auto text-slate-400">
-        {tab === 'history' && file && serverFileId ? (
+        {tab === 'assistant' && assistant && serverFileId ? (
+          <AssistantPanel fileId={serverFileId} selection={selected} pageId={file?.pages()[0]?.id} api={assistantApi} />
+        ) : tab === 'history' && file && serverFileId ? (
           <HistoryPanel file={file} fileId={serverFileId} readOnly={readOnly} api={versionApi} />
         ) : tab === 'prototype' && file && file.pages()[0] ? (
           <PrototypePanel file={file} ids={selected} pageId={file.pages()[0].id} readOnly={readOnly} />

@@ -27,6 +27,7 @@ import (
 
 	"github.com/clbi/fidma/internal/access"
 	"github.com/clbi/fidma/internal/assets"
+	"github.com/clbi/fidma/internal/assistant"
 	"github.com/clbi/fidma/internal/auth"
 	"github.com/clbi/fidma/internal/buildinfo"
 	"github.com/clbi/fidma/internal/comments"
@@ -185,6 +186,12 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready chan<
 	mcpSrv := &mcpserver.Server{Pool: pool, OAuth: oauthSvc, Env: toolEnv, Log: log, Version: buildinfo.Version,
 		Enabled: cfg.AI.MCP, Write: cfg.AI.MCPWrite}
 	handler.HandlePublic("/mcp", mcpSrv.Handler())
+	provider, err := assistant.NewProvider(cfg.AI.Provider, cfg.AI.Model, cfg.AI.APIKey, cfg.AI.BaseURL)
+	if err != nil {
+		return err
+	}
+	(&assistant.Service{Pool: pool, Log: log, Env: toolEnv, Provider: provider,
+		MCP: assistant.MCP{Enabled: cfg.AI.MCP, Write: cfg.AI.MCPWrite, URL: oauthSvc.Resource()}}).Register(handler)
 	go housekeeping(ctx, log, authSvc.Cleanup, assetSvc.Cleanup, oauthSvc.Cleanup)
 	go backups.Schedule(ctx)
 	srv := &http.Server{

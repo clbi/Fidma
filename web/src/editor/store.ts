@@ -4,7 +4,7 @@ import { useSyncExternalStore } from 'react'
 import type { NodeId } from '../doc/schema.ts'
 import type { ToolId } from './toolbar.ts'
 
-export type RightTab = 'design' | 'prototype' | 'inspect' | 'history'
+export type RightTab = 'design' | 'prototype' | 'inspect' | 'history' | 'assistant'
 
 export interface EditorUIState {
   tool: ToolId
