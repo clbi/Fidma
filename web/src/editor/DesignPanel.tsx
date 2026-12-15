@@ -22,6 +22,7 @@ import {
   type Mixed,
   type PlacementField,
 } from './properties.ts'
+import { ComponentPanel } from './ComponentPanel.tsx'
 import { PathPanel } from './PathPanel.tsx'
 import { TextPanel } from './TextPanel.tsx'
 import { useFileChanges } from './use-doc.ts'
@@ -53,6 +54,7 @@ export function DesignPanel({ file, ids }: { file: FileDoc; ids: readonly NodeId
   return (
     <div className="text-slate-700">
       <AlignSection count={nodes.length} />
+      {nodes.length === 1 && <ComponentPanel file={file} node={nodes[0]} />}
       <LayoutSection file={file} nodes={nodes} />
       <LayerSection file={file} nodes={nodes} />
       {text && <TextPanel node={text} />}

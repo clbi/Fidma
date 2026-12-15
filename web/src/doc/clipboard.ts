@@ -68,10 +68,14 @@ export function copyNodes(file: FileDoc, ids: readonly NodeId[], sourceFileId: s
 
   const nodes: SceneNode[] = []
   for (const root of roots) {
-    for (const id of file.subtree(root)) {
+    // The content of an instance is derived from its main component (S-01): copy the instance only.
+    const walk = (id: NodeId) => {
       const node = file.node(id) as SceneNode
       nodes.push(structuredClone({ ...node, parentId: id === root ? file.parentOf(id) : node.parentId }) as SceneNode)
+      if (node.type === 'instance') return
+      for (const child of file.children(id)) walk(child.id)
     }
+    walk(root)
   }
   const parents = new Set(roots.map((id) => file.parentOf(id)))
   return {

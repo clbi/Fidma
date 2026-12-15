@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type DragEvent } from 'react'
 import type { FileDoc } from '../doc/file.ts'
 import { CONTAINER_TYPES, type NodeId } from '../doc/schema.ts'
+import { AssetsPanel } from './AssetsPanel.tsx'
 import { useEditor } from './hooks.ts'
 import {
   ancestorsToExpand,
@@ -19,6 +20,7 @@ import { useFileChanges, useSelection } from './use-doc.ts'
 // Pages and the layers tree (E-08).
 export function LeftPanel({ file, selection }: { file: FileDoc | null; selection: Selection }) {
   useFileChanges(file)
+  const [tab, setTab] = useState<'layers' | 'assets'>('layers')
   const pages = file?.pages() ?? []
   return (
     <aside aria-label="Layers" className="flex w-60 shrink-0 flex-col border-r border-slate-200 bg-white text-sm">
@@ -33,8 +35,23 @@ export function LeftPanel({ file, selection }: { file: FileDoc | null; selection
         </ul>
       </section>
       <section className="flex min-h-0 flex-1 flex-col">
-        <h2 className="px-3 pt-3 text-xs font-semibold uppercase tracking-wide text-slate-500">Layers</h2>
-        {file && pages[0] ? (
+        <div role="tablist" aria-label="Left panel" className="flex gap-3 px-3 pt-3">
+          {(['layers', 'assets'] as const).map((t) => (
+            <button
+              key={t}
+              type="button"
+              role="tab"
+              aria-selected={tab === t}
+              onClick={() => setTab(t)}
+              className={`text-xs font-semibold uppercase tracking-wide ${tab === t ? 'text-slate-900' : 'text-slate-400 hover:text-slate-600'}`}
+            >
+              {t === 'layers' ? 'Layers' : 'Assets'}
+            </button>
+          ))}
+        </div>
+        {tab === 'assets' && file ? (
+          <AssetsPanel file={file} />
+        ) : file && pages[0] ? (
           <LayerTree file={file} pageId={pages[0].id} selection={selection} />
         ) : (
           <p className="px-3 pt-2 text-slate-400">No layers yet</p>

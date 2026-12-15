@@ -27,6 +27,7 @@ import { moveNodes, topLevel } from './transform.ts'
 import { alignNodes, distributeNodes, setPlacement } from './properties.ts'
 import { FileUndo } from '../doc/undo.ts'
 import { moveLayers, toggleFlag } from './layers.ts'
+import { createComponent, createInstance, detachInstance } from '../doc/systems/components.ts'
 import { bindClipboard } from './clipboard-binding.ts'
 import type { Presence } from './presence.ts'
 import { drawPresence } from './presence-overlay.ts'
@@ -307,7 +308,40 @@ export function EditorCanvas({ file, selection, fileId, assets, presence }: Edit
       moveLayers: (ids, target) => undo.group(() => moveLayers(file, scene, ids, target)),
       placeImages: () => pickAndPlace(),
       chooseImage: () => chooseImage(),
+      createComponent: () => makeComponent(),
+      detachInstance: () => detach(),
+      insertInstance: (componentId, fileId) => {
+        const center = engine.viewport.screenToWorld({ x: engine.viewport.width / 2, y: engine.viewport.height / 2 })
+        const main = fileId === null ? file.node(componentId) : null
+        const w = main && main.type !== 'page' ? main.width : 0
+        const h = main && main.type !== 'page' ? main.height : 0
+        const inst = createInstance(file, componentId, engine.pageId, { x: center.x - w / 2, y: center.y - h / 2 }, fileId)
+        if (inst) {
+          selection.set([inst.id])
+          store.set({ tool: 'move' })
+        }
+      },
+      reveal: (ids) => {
+        const shown = ids.filter((id) => scene.has(id) && scene.pageOf(id) === engine.pageId)
+        if (shown.length === 0) return
+        selection.set(shown)
+        engine.zoomToNodes(shown)
+      },
       })
+      const makeComponent = () => {
+        const id = createComponent(file, selection.list)
+        if (id) selection.set([id])
+      }
+      const detach = () => {
+        const ids = file.transact(() =>
+          selection.list.map((id) => (file.node(id)?.type === 'instance' ? detachInstance(file, id) : id)).filter((id): id is NodeId => id !== null),
+        )
+        selection.set(ids)
+      }
+      const removeComponentShortcuts = [
+        { id: 'component.create', keys: 'Mod+Alt+K', description: 'Create component', run: makeComponent },
+        { id: 'component.detach', keys: 'Mod+Alt+B', description: 'Detach instance', run: detach },
+      ].map((sc) => shortcuts.register(sc))
 
       // Images (E-07): stored, shown at once from the decoded copy, then placed.
       const imageCache = renderer instanceof Canvas2DRenderer && renderer.images instanceof ImageCache ? renderer.images : null
@@ -510,6 +544,7 @@ export function EditorCanvas({ file, selection, fileId, assets, presence }: Edit
         removeShortcuts.forEach((remove) => remove())
         clipboard.dispose()
         removeImageShortcut()
+        removeComponentShortcuts.forEach((remove) => remove())
         window.removeEventListener('paste', onPaste)
         host.removeEventListener('dragover', onDragOver)
         host.removeEventListener('drop', onDrop)

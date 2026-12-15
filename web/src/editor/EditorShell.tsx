@@ -1,5 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import type { FileDoc } from '../doc/file.ts'
+import { installSystems } from '../doc/systems/index.ts'
 import type { RoomClient, RoomState } from '../doc/room.ts'
 import type { Presence } from './presence.ts'
 import { FileAssets, LocalAssetStore, ServerAssetStore } from './assets.ts'
@@ -45,6 +46,7 @@ function useOpenFile(fileId: string, openFile: FileOpener): Loaded {
       (opened) => {
         if (cancelled) return opened.close()
         close = opened.close
+        installSystems(opened.file)
         setLoaded({ status: 'ready', file: opened.file, room: opened.room, presence: opened.presence })
       },
       (err: unknown) => {

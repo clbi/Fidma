@@ -275,6 +275,11 @@ export class FileDoc {
     return this.nodeMaps.has(id)
   }
 
+  /** Ids of every stored node, in no particular order. */
+  storedIds(): NodeId[] {
+    return [...this.nodeMaps.keys()]
+  }
+
   /** Every readable node, in no particular order, with the nodes layers derive. */
   *nodes(): IterableIterator<FidmaNode> {
     for (const id of this.nodeMaps.keys()) {
