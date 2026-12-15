@@ -173,6 +173,45 @@ type NotificationSetting struct {
 	Email  bool      `json:"email"`
 }
 
+type OauthClient struct {
+	ID           string    `json:"id"`
+	Kind         string    `json:"kind"`
+	Name         string    `json:"name"`
+	ClientUri    string    `json:"clientUri"`
+	RedirectUris []string  `json:"redirectUris"`
+	CreatedAt    time.Time `json:"createdAt"`
+	FetchedAt    time.Time `json:"fetchedAt"`
+}
+
+type OauthCode struct {
+	CodeHash      []byte    `json:"codeHash"`
+	ClientID      string    `json:"clientId"`
+	UserID        uuid.UUID `json:"userId"`
+	RedirectUri   string    `json:"redirectUri"`
+	CodeChallenge string    `json:"codeChallenge"`
+	Scope         string    `json:"scope"`
+	ExpiresAt     time.Time `json:"expiresAt"`
+}
+
+type OauthGrant struct {
+	ID               uuid.UUID  `json:"id"`
+	ClientID         string     `json:"clientId"`
+	UserID           uuid.UUID  `json:"userId"`
+	Scope            string     `json:"scope"`
+	RefreshHash      []byte     `json:"refreshHash"`
+	RefreshExpiresAt time.Time  `json:"refreshExpiresAt"`
+	CreatedAt        time.Time  `json:"createdAt"`
+	LastUsedAt       time.Time  `json:"lastUsedAt"`
+	RevokedAt        *time.Time `json:"revokedAt"`
+}
+
+type OauthToken struct {
+	TokenHash  []byte     `json:"tokenHash"`
+	GrantID    uuid.UUID  `json:"grantId"`
+	ExpiresAt  time.Time  `json:"expiresAt"`
+	LastUsedAt *time.Time `json:"lastUsedAt"`
+}
+
 type OidcState struct {
 	State      string    `json:"state"`
 	Provider   string    `json:"provider"`
