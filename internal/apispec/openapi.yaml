@@ -239,7 +239,6 @@ paths:
         stays an admin. The bootstrap admin is made an admin again when they
         sign in.
       x-fidma-ticket: F-06
-      x-fidma-planned: true
       requestBody:
         required: true
         content:

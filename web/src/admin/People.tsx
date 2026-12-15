@@ -43,16 +43,24 @@ function PersonRow({ user, manage }: { user: Schemas['User']; manage: boolean })
     },
     onSuccess: () => void qc.invalidateQueries({ queryKey: key }),
   })
-  const error = reset.error ?? remove.error
+  const setAdmin = useMutation({
+    mutationFn: async (admin: boolean) => throwIfError(await client.PATCH('/users/{userId}', { ...path, body: { admin } })),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: key }),
+  })
+  const error = reset.error ?? remove.error ?? setAdmin.error
   return (
     <li className="px-4 py-3 text-sm">
       <div className="flex items-center gap-3">
         <span className="min-w-0 flex-1 truncate">
           <span className="font-medium">{user.name}</span>
           <span className="ml-2 text-slate-500">{user.email}</span>
+          {user.admin && <span className="ml-2 rounded bg-slate-100 px-1.5 py-0.5 text-xs text-slate-600">Admin</span>}
         </span>
         {manage && !confirming && (
           <>
+            <button type="button" className="text-sky-700 hover:underline" disabled={setAdmin.isPending} onClick={() => setAdmin.mutate(!user.admin)}>
+              {user.admin ? 'Remove admin' : 'Make admin'}
+            </button>
             <button type="button" className="text-sky-700 hover:underline" disabled={reset.isPending} onClick={() => reset.mutate()}>
               Reset password
             </button>
