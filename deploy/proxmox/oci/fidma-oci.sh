@@ -26,7 +26,7 @@ die() { echo "fidma-oci: $*" >&2; exit 1; }
 CT_HOSTNAME=${CT_HOSTNAME:-fidma}
 ROOTFS_SIZE_GB=${ROOTFS_SIZE_GB:-2}
 CORES=${CORES:-1}
-MEMORY_MB=${MEMORY_MB:-512}
+MEMORY_MB=${MEMORY_MB:-256}
 IP=${IP:-dhcp}
 DB_SNAPSHOTS_KEEP=${DB_SNAPSHOTS_KEEP:-5}
 [ -r "$ENV_FILE" ] || die "missing $ENV_FILE (copy fidma.env.example)"

@@ -17,7 +17,7 @@ ROOTFS_STORAGE=local-lvm
 ROOTFS_SIZE_GB=2
 
 CORES=1
-MEMORY_MB=512
+MEMORY_MB=256
 
 # Network. Keep HWADDR fixed so a DHCP reservation gives the same address
 # after every update; or set IP to a static address such as 192.168.1.50/24
