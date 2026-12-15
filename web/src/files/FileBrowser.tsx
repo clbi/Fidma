@@ -35,7 +35,7 @@ export function FileBrowser({ view = { kind: 'recent' } }: { view?: BrowserView 
         {view.kind === 'project' && <ProjectView key={view.projectId} projectId={view.projectId} />}
         {view.kind === 'trash' && <TrashView />}
         {view.kind === 'apps' && <ConnectedApps />}
-        {view.kind === 'people' && <People admin={me.data?.admin ?? false} />}
+        {view.kind === 'people' && <People admin={me.data?.admin ?? false} meId={me.data?.id} />}
       </main>
     </div>
   )

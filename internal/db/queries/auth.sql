@@ -96,3 +96,17 @@ DELETE FROM login_failures WHERE at < now() - interval '1 day';
 -- name: InsertAudit :exec
 INSERT INTO audit_log (actor_id, action, target_type, target_id, details, ip, request_id)
 VALUES (@actor_id, @action, @target_type, @target_id, @details, @ip, @request_id);
+
+-- name: DisableUser :exec
+UPDATE users SET disabled_at = now(), updated_at = now() WHERE id = $1 AND disabled_at IS NULL;
+
+-- name: DeleteUserSessions :exec
+DELETE FROM sessions WHERE user_id = $1;
+
+-- name: EnableInvitedUser :one
+-- Brings back a removed account for a new invitation. The old password
+-- stops working: the person sets a new one with the invitation link.
+UPDATE users SET disabled_at = NULL, password_hash = NULL, is_admin = @is_admin,
+    name = CASE WHEN @name::text = '' THEN name ELSE @name::text END, updated_at = now()
+WHERE id = @id
+RETURNING *;

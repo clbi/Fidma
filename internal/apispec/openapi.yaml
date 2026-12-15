@@ -225,7 +225,6 @@ paths:
         brings the account back. An admin cannot remove themselves or the
         last admin.
       x-fidma-ticket: F-06
-      x-fidma-planned: true
       responses:
         "204": { description: Removed }
         "400": { $ref: "#/components/responses/BadRequest" }
@@ -245,7 +244,6 @@ paths:
         Earlier links for the person stop working. The current password
         keeps working until a new one is set.
       x-fidma-ticket: F-06
-      x-fidma-planned: true
       responses:
         "201":
           description: Created

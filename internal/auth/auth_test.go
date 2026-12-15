@@ -191,6 +191,76 @@ func TestLocalAccountFlow(t *testing.T) {
 	}
 }
 
+func TestResetAndRemoveUsers(t *testing.T) {
+	a := newApp(t, config.Config{LocalAccounts: true, BootstrapAdminEmail: "admin@example.com"})
+	link, err := a.svc.BootstrapAdmin(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	admin := a.client()
+	code, me := admin.do("POST", "/api/v1/auth/password", map[string]string{"token": tokenFrom(t, link), "password": password})
+	if code != 200 {
+		t.Fatalf("admin password: %d", code)
+	}
+	code, inv := admin.do("POST", "/api/v1/users", map[string]any{"email": "ada@example.com", "name": "Ada"})
+	if code != 201 {
+		t.Fatalf("invite: %d %v", code, inv)
+	}
+	adaID := inv["user"].(map[string]any)["id"].(string)
+	ada := a.client()
+	if code, _ := ada.do("POST", "/api/v1/auth/password", map[string]string{"token": tokenFrom(t, inv["setupUrl"].(string)), "password": password}); code != 200 {
+		t.Fatalf("ada sets password: %d", code)
+	}
+
+	// Reset: only admins; the new link sets a new password.
+	if code, _ := ada.do("POST", "/api/v1/users/"+adaID+"/password-reset", nil); code != 403 {
+		t.Fatalf("member resets: %d", code)
+	}
+	if code, _ := admin.do("POST", "/api/v1/users/00000000-0000-0000-0000-000000000000/password-reset", nil); code != 404 {
+		t.Fatalf("reset unknown: %d", code)
+	}
+	code, reset := admin.do("POST", "/api/v1/users/"+adaID+"/password-reset", nil)
+	if code != 201 || reset["setupUrl"] == nil {
+		t.Fatalf("reset: %d %v", code, reset)
+	}
+	fresh := a.client()
+	if code, _ := fresh.do("POST", "/api/v1/auth/password", map[string]string{"token": tokenFrom(t, reset["setupUrl"].(string)), "password": password + "2"}); code != 200 {
+		t.Fatalf("set password from reset link: %d", code)
+	}
+
+	// Remove: not yourself, not by members; the person is signed out and
+	// cannot sign in; inviting again brings them back with a new password.
+	if code, _ := admin.do("DELETE", "/api/v1/users/"+me["id"].(string), nil); code != 400 {
+		t.Fatalf("remove self: %d", code)
+	}
+	if code, _ := fresh.do("DELETE", "/api/v1/users/"+me["id"].(string), nil); code != 403 {
+		t.Fatalf("member removes: %d", code)
+	}
+	if code, _ := admin.do("DELETE", "/api/v1/users/"+adaID, nil); code != 204 {
+		t.Fatalf("remove: %d", code)
+	}
+	if code, _ := fresh.do("GET", "/api/v1/me", nil); code != 401 {
+		t.Fatalf("removed user still signed in: %d", code)
+	}
+	if code, _ := a.client().do("POST", "/api/v1/auth/login", map[string]string{"email": "ada@example.com", "password": password + "2"}); code == 200 {
+		t.Fatal("removed user signed in")
+	}
+	if code, _ := admin.do("DELETE", "/api/v1/users/"+adaID, nil); code != 404 {
+		t.Fatalf("remove twice: %d", code)
+	}
+	code, inv = admin.do("POST", "/api/v1/users", map[string]any{"email": "Ada@example.com"})
+	if code != 201 || inv["user"].(map[string]any)["id"] != adaID || inv["user"].(map[string]any)["name"] != "Ada" {
+		t.Fatalf("invite again: %d %v", code, inv)
+	}
+	if code, _ := a.client().do("POST", "/api/v1/auth/login", map[string]string{"email": "ada@example.com", "password": password + "2"}); code == 200 {
+		t.Fatal("old password works after coming back")
+	}
+	back := a.client()
+	if code, _ := back.do("POST", "/api/v1/auth/password", map[string]string{"token": tokenFrom(t, inv["setupUrl"].(string)), "password": password}); code != 200 {
+		t.Fatalf("back sets password: %d", code)
+	}
+}
+
 func TestLoginRateLimit(t *testing.T) {
 	a := newApp(t, config.Config{LocalAccounts: true})
 	c := a.client()
