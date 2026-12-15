@@ -1,0 +1,1045 @@
+openapi: 3.1.0
+info:
+  title: Fidma API
+  version: "1"
+  description: |
+    REST API of a Fidma installation, used by the web app and integrations.
+    Live editing does not go through this API: it uses the room websocket
+    (`/rooms/{fileId}`, ticket D-03).
+
+    **Authentication.** The browser session cookie `fidma_session`.
+    State-changing requests (POST, PUT, PATCH, DELETE) that use the cookie
+    must send the header `X-Fidma-CSRF: 1`; a cross-site form cannot set it.
+    Browser sign-in through an identity provider is a redirect flow outside
+    this API: `GET /auth/login/{providerId}` and
+    `GET /auth/callback/{providerId}`.
+
+    **Errors** use one body for every status:
+    `{"error": {"code": "not_found", "message": "...", "requestId": "..."}}`.
+    `code` is stable and meant for programs; `message` is for people.
+    Objects the caller may not see are reported as 404, not 403.
+
+    **Request IDs.** Every response carries `X-Request-ID`. A client may send
+    its own (up to 64 letters, digits, `-`, `_`, `.`); otherwise the server
+    makes one. It is in the server log and in error bodies.
+
+    **Status of operations.** Operations marked `x-fidma-planned` are part of
+    the agreed shape but not served yet; they answer 404 until the ticket
+    named in `x-fidma-ticket` lands.
+servers:
+  - url: /api/v1
+security:
+  - session: []
+
+tags:
+  - name: meta
+  - name: auth
+  - name: users
+  - name: teams
+  - name: projects
+  - name: files
+  - name: access
+
+paths:
+  /meta:
+    get:
+      tags: [meta]
+      operationId: getMeta
+      security: []
+      summary: Server name, version and build
+      x-fidma-ticket: F-05
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Meta" }
+
+  /openapi.yaml:
+    get:
+      tags: [meta]
+      operationId: getOpenAPI
+      security: []
+      summary: This description
+      x-fidma-ticket: F-05
+      responses:
+        "200":
+          description: OK
+          content:
+            application/yaml:
+              schema: { type: string }
+
+  /auth/config:
+    get:
+      tags: [auth]
+      operationId: getAuthConfig
+      security: []
+      summary: How people can sign in, shown on the sign-in page
+      x-fidma-ticket: F-06
+      x-fidma-planned: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuthConfig" }
+  /auth/login:
+    post:
+      tags: [auth]
+      operationId: login
+      security: []
+      summary: Sign in with a local account's email and password
+      description: Sets the session cookie. Needs no CSRF header.
+      x-fidma-ticket: F-06
+      x-fidma-planned: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LoginRequest" }
+      responses:
+        "200":
+          description: Signed in
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Me" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+  /auth/logout:
+    post:
+      tags: [auth]
+      operationId: logout
+      summary: End the current session
+      x-fidma-ticket: F-06
+      x-fidma-planned: true
+      responses:
+        "204": { description: Signed out }
+  /auth/password:
+    post:
+      tags: [auth]
+      operationId: setPassword
+      security: []
+      summary: Set a password with a one-time token from an invitation or reset link
+      x-fidma-ticket: F-06
+      x-fidma-planned: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SetPasswordRequest" }
+      responses:
+        "200":
+          description: Password set and signed in
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Me" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+    put:
+      tags: [auth]
+      operationId: changePassword
+      summary: Change the signed-in user's password
+      x-fidma-ticket: F-06
+      x-fidma-planned: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ChangePasswordRequest" }
+      responses:
+        "204": { description: Changed }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /me:
+    get:
+      tags: [users]
+      operationId: getMe
+      summary: The signed-in user
+      x-fidma-ticket: F-06
+      x-fidma-planned: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Me" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /users:
+    get:
+      tags: [users]
+      operationId: listUsers
+      summary: People in the installation, for sharing and mentions
+      x-fidma-ticket: F-06
+      x-fidma-planned: true
+      parameters:
+        - name: q
+          in: query
+          description: Matches name or email
+          schema: { type: string }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/User" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      tags: [users]
+      operationId: inviteUser
+      summary: Create a local account and return its one-time setup link (admins)
+      x-fidma-ticket: F-06
+      x-fidma-planned: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/InviteUserRequest" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Invitation" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /teams:
+    get:
+      tags: [teams]
+      operationId: listTeams
+      summary: Teams the caller can see
+      x-fidma-ticket: F-07
+      x-fidma-planned: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Team" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      tags: [teams]
+      operationId: createTeam
+      summary: Create a team; the caller becomes its owner
+      x-fidma-ticket: F-07
+      x-fidma-planned: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NameRequest" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Team" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+  /teams/{teamId}:
+    parameters:
+      - $ref: "#/components/parameters/TeamId"
+    get:
+      tags: [teams]
+      operationId: getTeam
+      x-fidma-ticket: F-07
+      x-fidma-planned: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Team" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [teams]
+      operationId: updateTeam
+      summary: Rename a team
+      x-fidma-ticket: F-07
+      x-fidma-planned: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NameRequest" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Team" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [teams]
+      operationId: deleteTeam
+      summary: Delete an empty team (no projects, trashed ones included)
+      x-fidma-ticket: F-07
+      x-fidma-planned: true
+      responses:
+        "204": { description: Deleted }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /teams/{teamId}/projects:
+    parameters:
+      - $ref: "#/components/parameters/TeamId"
+    get:
+      tags: [projects]
+      operationId: listProjects
+      summary: Projects in a team, not in the trash
+      x-fidma-ticket: F-07
+      x-fidma-planned: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Project" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      tags: [projects]
+      operationId: createProject
+      x-fidma-ticket: F-07
+      x-fidma-planned: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NameRequest" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Project" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /projects/{projectId}:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    get:
+      tags: [projects]
+      operationId: getProject
+      x-fidma-ticket: F-07
+      x-fidma-planned: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Project" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [projects]
+      operationId: updateProject
+      summary: Rename a project or move it to another team
+      x-fidma-ticket: F-07
+      x-fidma-planned: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateProjectRequest" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Project" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [projects]
+      operationId: deleteProject
+      summary: Permanently delete a project that is in the trash, with its files
+      x-fidma-ticket: F-07
+      x-fidma-planned: true
+      responses:
+        "204": { description: Deleted }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /projects/{projectId}/trash:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    post:
+      tags: [projects]
+      operationId: trashProject
+      x-fidma-ticket: F-07
+      x-fidma-planned: true
+      responses:
+        "200":
+          description: Moved to the trash
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Project" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /projects/{projectId}/restore:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    post:
+      tags: [projects]
+      operationId: restoreProject
+      x-fidma-ticket: F-07
+      x-fidma-planned: true
+      responses:
+        "200":
+          description: Restored from the trash
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Project" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /projects/{projectId}/files:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    get:
+      tags: [files]
+      operationId: listFiles
+      summary: Files in a project, not in the trash, most recently edited first
+      x-fidma-ticket: F-07
+      x-fidma-planned: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/File" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      tags: [files]
+      operationId: createFile
+      summary: Create an empty file; the browser writes its first page when it opens it
+      x-fidma-ticket: F-07
+      x-fidma-planned: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateFileRequest" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/File" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /files/recent:
+    get:
+      tags: [files]
+      operationId: listRecentFiles
+      summary: Files the caller can see, most recently edited first
+      x-fidma-ticket: F-07
+      x-fidma-planned: true
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/File" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /trash:
+    get:
+      tags: [files]
+      operationId: listTrash
+      summary: Projects and files in the trash that the caller can restore
+      x-fidma-ticket: F-07
+      x-fidma-planned: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Trash" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /files/{fileId}:
+    parameters:
+      - $ref: "#/components/parameters/FileId"
+    get:
+      tags: [files]
+      operationId: getFile
+      summary: File details and the caller's role on it
+      x-fidma-ticket: F-07
+      x-fidma-planned: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/File" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [files]
+      operationId: updateFile
+      summary: Rename a file or move it to another project
+      x-fidma-ticket: F-07
+      x-fidma-planned: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateFileRequest" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/File" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [files]
+      operationId: deleteFile
+      summary: Permanently delete a file that is in the trash
+      x-fidma-ticket: F-07
+      x-fidma-planned: true
+      responses:
+        "204": { description: Deleted }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /files/{fileId}/duplicate:
+    parameters:
+      - $ref: "#/components/parameters/FileId"
+    post:
+      tags: [files]
+      operationId: duplicateFile
+      summary: Copy a file with its current content into the same or another project
+      x-fidma-ticket: F-07
+      x-fidma-planned: true
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DuplicateFileRequest" }
+      responses:
+        "201":
+          description: The copy
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/File" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /files/{fileId}/trash:
+    parameters:
+      - $ref: "#/components/parameters/FileId"
+    post:
+      tags: [files]
+      operationId: trashFile
+      x-fidma-ticket: F-07
+      x-fidma-planned: true
+      responses:
+        "200":
+          description: Moved to the trash
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/File" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /files/{fileId}/restore:
+    parameters:
+      - $ref: "#/components/parameters/FileId"
+    post:
+      tags: [files]
+      operationId: restoreFile
+      x-fidma-ticket: F-07
+      x-fidma-planned: true
+      responses:
+        "200":
+          description: Restored from the trash
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/File" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /files/{fileId}/thumbnail:
+    parameters:
+      - $ref: "#/components/parameters/FileId"
+    get:
+      tags: [files]
+      operationId: getFileThumbnail
+      x-fidma-ticket: F-07
+      x-fidma-planned: true
+      responses:
+        "200":
+          description: The thumbnail
+          content:
+            image/png:
+              schema: { type: string, format: binary }
+            image/webp:
+              schema: { type: string, format: binary }
+        "404": { $ref: "#/components/responses/NotFound" }
+    put:
+      tags: [files]
+      operationId: putFileThumbnail
+      summary: Replace the thumbnail (editors; at most 512 KB)
+      x-fidma-ticket: F-07
+      x-fidma-planned: true
+      requestBody:
+        required: true
+        content:
+          image/png:
+            schema: { type: string, format: binary }
+          image/webp:
+            schema: { type: string, format: binary }
+      responses:
+        "204": { description: Stored }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+
+  /{resource}/{resourceId}/members:
+    parameters:
+      - $ref: "#/components/parameters/Resource"
+      - $ref: "#/components/parameters/ResourceId"
+    get:
+      tags: [access]
+      operationId: listMembers
+      summary: People with a role on a team, project or file, inherited roles included
+      x-fidma-ticket: F-08
+      x-fidma-planned: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Member" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /{resource}/{resourceId}/members/{userId}:
+    parameters:
+      - $ref: "#/components/parameters/Resource"
+      - $ref: "#/components/parameters/ResourceId"
+      - $ref: "#/components/parameters/UserId"
+    put:
+      tags: [access]
+      operationId: setMember
+      summary: Give a person a role here (owners; editors may add viewers and commenters)
+      x-fidma-ticket: F-08
+      x-fidma-planned: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SetMemberRequest" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Member" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [access]
+      operationId: removeMember
+      summary: Remove a person's role here (inherited roles stay)
+      x-fidma-ticket: F-08
+      x-fidma-planned: true
+      responses:
+        "204": { description: Removed }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /files/{fileId}/share-links:
+    parameters:
+      - $ref: "#/components/parameters/FileId"
+    get:
+      tags: [access]
+      operationId: listShareLinks
+      x-fidma-ticket: F-08
+      x-fidma-planned: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ShareLink" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      tags: [access]
+      operationId: createShareLink
+      summary: Create a link that gives anyone signed in view or comment access
+      x-fidma-ticket: F-08
+      x-fidma-planned: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateShareLinkRequest" }
+      responses:
+        "201":
+          description: Created; the token is only returned here
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ShareLink" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /share-links/{shareLinkId}:
+    parameters:
+      - name: shareLinkId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    delete:
+      tags: [access]
+      operationId: revokeShareLink
+      x-fidma-ticket: F-08
+      x-fidma-planned: true
+      responses:
+        "204": { description: Revoked }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /share/{token}:
+    parameters:
+      - name: token
+        in: path
+        required: true
+        schema: { type: string }
+    post:
+      tags: [access]
+      operationId: redeemShareLink
+      summary: Open a share link; grants the link's role on the file to the caller
+      x-fidma-ticket: F-08
+      x-fidma-planned: true
+      responses:
+        "200":
+          description: The file, with the caller's role
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/File" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: fidma_session
+
+  parameters:
+    TeamId:
+      name: teamId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    ProjectId:
+      name: projectId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    FileId:
+      name: fileId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    UserId:
+      name: userId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    Resource:
+      name: resource
+      in: path
+      required: true
+      schema: { type: string, enum: [teams, projects, files] }
+    ResourceId:
+      name: resourceId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    Limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+
+  responses:
+    BadRequest:
+      description: The request is malformed or a value is invalid (code bad_request or invalid)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
+    Unauthorized:
+      description: Not signed in (code unauthorized)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
+    Forbidden:
+      description: Signed in and allowed to see the object, but not to do this (code forbidden or csrf)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
+    NotFound:
+      description: No such object, or the caller may not see it (code not_found)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
+    Conflict:
+      description: The object is not in a state that allows this (code conflict)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
+    TooLarge:
+      description: The body is too large (code too_large)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
+    TooManyRequests:
+      description: Too many attempts; retry after the Retry-After header (code rate_limited)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
+
+  schemas:
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error: { $ref: "#/components/schemas/Error" }
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          description: Stable machine-readable code
+          enum: [bad_request, invalid, unauthorized, forbidden, csrf, not_found, method_not_allowed, conflict, too_large, rate_limited, internal]
+        message: { type: string }
+        requestId: { type: string }
+        field:
+          type: string
+          description: The request field that is invalid, for code invalid
+
+    Meta:
+      type: object
+      required: [name, version]
+      properties:
+        name: { type: string, examples: [Fidma] }
+        version: { type: string }
+        commit: { type: string }
+        buildTime: { type: string }
+
+    AuthConfig:
+      type: object
+      required: [localAccounts, providers]
+      properties:
+        localAccounts:
+          type: boolean
+          description: Email and password sign-in is on
+        providers:
+          type: array
+          items: { $ref: "#/components/schemas/AuthProvider" }
+    AuthProvider:
+      type: object
+      required: [id, name, loginUrl]
+      properties:
+        id: { type: string, examples: [entra] }
+        name: { type: string, examples: [Microsoft] }
+        loginUrl: { type: string, examples: [/auth/login/entra] }
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string }
+    SetPasswordRequest:
+      type: object
+      required: [token, password]
+      properties:
+        token: { type: string }
+        password: { type: string, minLength: 12 }
+    ChangePasswordRequest:
+      type: object
+      required: [currentPassword, newPassword]
+      properties:
+        currentPassword: { type: string }
+        newPassword: { type: string, minLength: 12 }
+    InviteUserRequest:
+      type: object
+      required: [email]
+      properties:
+        email: { type: string, format: email }
+        name: { type: string }
+        admin: { type: boolean, default: false }
+    Invitation:
+      type: object
+      required: [user, setupUrl, expiresAt]
+      properties:
+        user: { $ref: "#/components/schemas/User" }
+        setupUrl:
+          type: string
+          description: One-time link where the person sets a password
+        expiresAt: { type: string, format: date-time }
+
+    User:
+      type: object
+      required: [id, email, name, avatarUrl]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string }
+        name: { type: string }
+        avatarUrl: { type: string }
+    Me:
+      allOf:
+        - $ref: "#/components/schemas/User"
+        - type: object
+          required: [admin]
+          properties:
+            admin:
+              type: boolean
+              description: Manages users and settings of the installation
+
+    Role:
+      type: string
+      enum: [viewer, commenter, editor, owner]
+      description: |
+        viewer: view, present, export. commenter: also comment. editor: also
+        change content, create and move files. owner: also manage members
+        and delete.
+
+    NameRequest:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 200 }
+    UpdateProjectRequest:
+      type: object
+      properties:
+        name: { type: string, minLength: 1, maxLength: 200 }
+        teamId: { type: string, format: uuid }
+    CreateFileRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+          default: Untitled
+    UpdateFileRequest:
+      type: object
+      properties:
+        name: { type: string, minLength: 1, maxLength: 200 }
+        projectId: { type: string, format: uuid }
+    DuplicateFileRequest:
+      type: object
+      properties:
+        projectId:
+          type: string
+          format: uuid
+          description: Target project; the file's own project when left out
+        name: { type: string, minLength: 1, maxLength: 200 }
+
+    Team:
+      type: object
+      required: [id, name, role, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        role: { $ref: "#/components/schemas/Role" }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    Project:
+      type: object
+      required: [id, teamId, name, role, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        teamId: { type: string, format: uuid }
+        name: { type: string }
+        role: { $ref: "#/components/schemas/Role" }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        trashedAt: { type: string, format: date-time }
+    File:
+      type: object
+      required: [id, projectId, teamId, name, role, schemaVersion, createdAt, updatedAt, editedAt, hasThumbnail]
+      properties:
+        id: { type: string, format: uuid }
+        projectId: { type: string, format: uuid }
+        teamId: { type: string, format: uuid }
+        name: { type: string }
+        role: { $ref: "#/components/schemas/Role" }
+        schemaVersion: { type: integer }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        editedAt:
+          type: string
+          format: date-time
+          description: When the document content last changed
+        trashedAt: { type: string, format: date-time }
+        hasThumbnail: { type: boolean }
+    Trash:
+      type: object
+      required: [projects, files]
+      properties:
+        projects:
+          type: array
+          items: { $ref: "#/components/schemas/Project" }
+        files:
+          type: array
+          items: { $ref: "#/components/schemas/File" }
+
+    Member:
+      type: object
+      required: [user, role, inherited]
+      properties:
+        user: { $ref: "#/components/schemas/User" }
+        role: { $ref: "#/components/schemas/Role" }
+        inherited:
+          type: boolean
+          description: The role comes from the team or project above
+        inheritedFrom:
+          type: string
+          enum: [teams, projects]
+    SetMemberRequest:
+      type: object
+      required: [role]
+      properties:
+        role: { $ref: "#/components/schemas/Role" }
+    ShareLink:
+      type: object
+      required: [id, fileId, role, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        fileId: { type: string, format: uuid }
+        role:
+          type: string
+          enum: [viewer, commenter]
+        url:
+          type: string
+          description: Only in the response that creates the link
+        createdAt: { type: string, format: date-time }
+    CreateShareLinkRequest:
+      type: object
+      required: [role]
+      properties:
+        role:
+          type: string
+          enum: [viewer, commenter]
