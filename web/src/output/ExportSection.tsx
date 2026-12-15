@@ -63,12 +63,15 @@ export function ExportSection({
   ids,
   pageId,
   images,
+  readOnly = false,
   run = runExport,
 }: {
   file: FileDoc
   ids: readonly NodeId[]
   pageId?: NodeId
   images?: ImageUrls
+  /** Viewers can export but not change the settings. */
+  readOnly?: boolean
   run?: ExportRunner
 }) {
   useFileChanges(file)
@@ -81,7 +84,7 @@ export function ExportSection({
   const targets = nodes.length > 0 ? nodes.map((n) => n.id) : frames
 
   const set = (next: ExportSetting[]) => {
-    if (single) file.update(single.id, { exportSettings: next } as NodePatch<'rectangle'>)
+    if (single && !readOnly) file.update(single.id, { exportSettings: next } as NodePatch<'rectangle'>)
   }
   const label =
     nodes.length === 1 ? `Export ${single?.name || 'layer'}` : nodes.length > 1 ? `Export ${nodes.length} layers` : `Export ${frames.length} frame${frames.length === 1 ? '' : 's'}`
@@ -102,14 +105,14 @@ export function ExportSection({
     <Section
       title="Export"
       action={
-        single ? (
+        single && !readOnly ? (
           <button type="button" aria-label="Add export setting" title="Add export setting" className={iconButton} onClick={() => set([...list, nextSetting(list)])}>
             +
           </button>
         ) : undefined
       }
     >
-      {list.map((s, i) => (
+      {!readOnly && list.map((s, i) => (
         <SettingRow
           key={i}
           setting={s}
@@ -118,7 +121,7 @@ export function ExportSection({
           onRemove={() => set(list.filter((_, j) => j !== i))}
         />
       ))}
-      {single && list.length === 0 && <p className="text-[11px] text-slate-400">Exports as PNG at 1x; click + to choose.</p>}
+      {single && !readOnly && list.length === 0 && <p className="text-[11px] text-slate-400">Exports as PNG at 1x; click + to choose.</p>}
       {nodes.length > 1 && <p className="text-[11px] text-slate-400">Each layer uses its own export settings.</p>}
       <button
         type="button"

@@ -45,7 +45,18 @@ summary.
   equal after concurrent inserts.
 - Node ids are 16 random characters from `[0-9a-zA-Z]`.
 - An instance has no child nodes; its content comes from the main
-  component and its `overrides`.
+  component and its `overrides`. Readers derive that content as nodes whose
+  ids join the instance id and the path of main component node ids with `;`
+  (`I;a;b`); they are never stored, and the override key of `I;a;b` is
+  `a;b`. `buildTree` accepts such derived nodes, and only those, under an
+  instance.
+- Design systems (S-01 to S-06) add four record maps next to `nodes`:
+  `styles`, `variables`, `variableCollections` and `libraries` (snapshots of
+  enabled libraries). Each value is one JSON record with an `id`, replaced
+  whole. Node fields that point at them (`fillStyleId`, `boundVariables`,
+  `explicitVariableModes`, ...) and the fields for constraints, auto layout
+  and component properties are optional with defaults, so schema version 1
+  still holds.
 - `buildTree` derives the tree. Its repair rules, the same on every client:
   pages come from `pages`, then unlisted page nodes by id; a node whose
   parent is missing, is itself or cannot have children is an orphan; a
@@ -72,6 +83,14 @@ database `fidma-file-<fileId>`) so an open file reloads offline.
   were removed, the fields written per node (`*` for a whole node), whether
   the structure changed, and whether the change was local.
 - `repairTree` writes the repairs `buildTree` made as ordinary edits.
+- Records are read and written with `records`, `record`, `putRecord` and
+  `removeRecord`; change events list their ids per map.
+- Layers (`addLayer`) add what is derived to what readers see: a layer can
+  change a node as it is read, add nodes that are not stored (instance
+  content), redirect a write (an edit inside an instance becomes an
+  override), add writes at the end of each local transaction (layout, in
+  the same undo step), and add derived ids to change events. `storedNode`
+  and `updateStored` bypass layers.
 - A doc with a newer `schemaVersion` than the client is refused with
   `FileVersionError`.
 

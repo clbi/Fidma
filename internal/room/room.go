@@ -24,12 +24,13 @@ const (
 	MsgAwareness byte = 0x02 // both ways: a y-protocols awareness update
 	MsgSnapshot  byte = 0x03 // client: u64 upTo + full Yjs state, in reply to MsgCompact
 	MsgHello     byte = 0x05 // client, first message: JSON {clientId, since}
-	MsgInit      byte = 0x10 // server: JSON {seed, readOnly, head, peers}; the replay follows
+	MsgInit      byte = 0x10 // server: JSON {seed, readOnly, head, you, peers}; the replay follows
 	MsgSynced    byte = 0x11 // server: the replay has been sent
 	MsgCompact   byte = 0x12 // server: u64 upTo; reply with MsgSnapshot
 	MsgLeft      byte = 0x13 // server: JSON {clientId}
 	MsgSeed      byte = 0x14 // server: the seeding editor left; you seed now
 	MsgAck       byte = 0x15 // server: u32 ref + u64 seq; the update is stored
+	MsgJoined    byte = 0x16 // server: JSON {clientId, userId, name}; someone joined
 )
 
 // Limits.
@@ -54,6 +55,18 @@ const (
 type Peer struct {
 	UserID string `json:"userId"`
 	Name   string `json:"name"`
+}
+
+// peerInfo is a connection as others see it: the person and the Yjs client
+// id their awareness is keyed by.
+type peerInfo struct {
+	ClientID uint64 `json:"clientId"`
+	UserID   string `json:"userId"`
+	Name     string `json:"name"`
+}
+
+func (c *conn) info() peerInfo {
+	return peerInfo{ClientID: c.clientID, UserID: c.peer.UserID, Name: c.peer.Name}
 }
 
 // Update is one stored Yjs update and its place in the file's log.
@@ -251,13 +264,14 @@ func (h *Hub) join(ctx context.Context, r *room, c *conn, hi hello) error {
 	if seed {
 		r.seeder = c
 	}
-	peers := []Peer{}
+	peers := []peerInfo{}
 	for o := range r.conns {
-		peers = append(peers, o.peer)
+		peers = append(peers, o.info())
 	}
+	r.broadcast(nil, frameJSON(MsgJoined, c.info()))
 	r.conns[c] = true
 	c.queue(frameJSON(MsgInit, map[string]any{
-		"seed": seed, "readOnly": !c.canEdit, "head": r.head, "peers": peers,
+		"seed": seed, "readOnly": !c.canEdit, "head": r.head, "you": c.info(), "peers": peers,
 	}))
 	if hi.Since < r.snapSeq || hi.Since > r.head {
 		// The client is behind the snapshot (or from another log): send it all.
@@ -365,8 +379,17 @@ func (h *Hub) handle(ctx context.Context, r *room, c *conn, msg []byte) *closeEr
 			c.queue(frame(MsgCompact, u64(r.head)))
 		}
 	case MsgAwareness:
-		c.awareness = append([]byte(nil), body...)
-		r.broadcast(c, frame(MsgAwareness, c.awareness))
+		// A connection speaks only for its own Yjs client, so nobody can
+		// move or rename someone else's cursor.
+		own, err := ownAwareness(body, c.clientID)
+		if err != nil {
+			return &closeError{websocket.StatusPolicyViolation, "malformed awareness"}
+		}
+		if own == nil {
+			return nil
+		}
+		c.awareness = own
+		r.broadcast(c, frame(MsgAwareness, own))
 	case MsgSnapshot:
 		if r.compacting != c || len(body) < 8 {
 			return nil

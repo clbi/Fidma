@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import type { FileDoc } from '../doc/file.ts'
+import type { RoomClient, RoomState } from '../doc/room.ts'
 import { FileAssets, LocalAssetStore, ServerAssetStore } from './assets.ts'
 import { CanvasHost } from './CanvasHost.tsx'
 import { EditorProvider } from './context.tsx'
@@ -15,7 +16,7 @@ import { tools } from './toolbar.ts'
 
 export interface EditorShellProps {
   fileId: string
-  /** Loads the file; defaults to local storage until the files API exists. */
+  /** Loads the file; defaults to the server's room, or local storage for a local file. */
   openFile?: FileOpener
   /** Force macOS or other key handling; detected from the browser by default. */
   mac?: boolean
@@ -29,7 +30,10 @@ export function EditorShell({ fileId, openFile = openEditorFile, mac }: EditorSh
   )
 }
 
-type Loaded = { status: 'loading' } | { status: 'ready'; file: FileDoc } | { status: 'error'; message: string }
+type Loaded =
+  | { status: 'loading' }
+  | { status: 'ready'; file: FileDoc; room?: RoomClient }
+  | { status: 'error'; message: string }
 
 function useOpenFile(fileId: string, openFile: FileOpener): Loaded {
   const [loaded, setLoaded] = useState<Loaded>({ status: 'loading' })
@@ -40,7 +44,7 @@ function useOpenFile(fileId: string, openFile: FileOpener): Loaded {
       (opened) => {
         if (cancelled) return opened.close()
         close = opened.close
-        setLoaded({ status: 'ready', file: opened.file })
+        setLoaded({ status: 'ready', file: opened.file, room: opened.room })
       },
       (err: unknown) => {
         if (!cancelled) setLoaded({ status: 'error', message: err instanceof Error ? err.message : String(err) })
@@ -54,11 +58,27 @@ function useOpenFile(fileId: string, openFile: FileOpener): Loaded {
   return loaded
 }
 
+const noRoom = (): RoomState | null => null
+
+/** The room's state, or null for a file that lives only in this browser. */
+function useRoomState(room: RoomClient | undefined): RoomState | null {
+  return useSyncExternalStore(
+    room ? (listener) => room.onState(listener) : () => () => {},
+    room ? () => room.current : noRoom,
+  )
+}
+
 function Layout({ fileId, openFile }: { fileId: string; openFile: FileOpener }) {
   const { store } = useEditor()
   const showUI = useEditorState(store, (s) => s.showUI)
   const loaded = useOpenFile(fileId, openFile)
   const [selection] = useState(() => new Selection())
+  const room = loaded.status === 'ready' ? loaded.room : undefined
+  const roomState = useRoomState(room)
+  const readOnly = roomState?.readOnly ?? false
+  useEffect(() => {
+    if (store.get().readOnly !== readOnly) store.set({ readOnly })
+  }, [store, readOnly])
   // Images stay in this browser and go to the server's asset storage when the file is there.
   const [assets] = useState(() => new FileAssets(new LocalAssetStore(), isServerFile(fileId) ? new ServerAssetStore(fileId) : null))
 
@@ -78,11 +98,11 @@ function Layout({ fileId, openFile }: { fileId: string; openFile: FileOpener }) 
 
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-slate-100 text-slate-900">
-      {showUI && <Toolbar fileName={fileId} />}
+      {showUI && <Toolbar fileName={fileId} sync={roomState} />}
       <div className="flex min-h-0 flex-1">
         {showUI && <LeftPanel file={loaded.status === 'ready' ? loaded.file : null} selection={selection} />}
         {loaded.status === 'ready' ? (
-          <EditorCanvas file={loaded.file} selection={selection} assets={assets} />
+          <EditorCanvas file={loaded.file} selection={selection} fileId={fileId} assets={assets} />
         ) : (
           <div className="relative flex min-w-0 flex-1">
             <CanvasHost />
@@ -91,7 +111,15 @@ function Layout({ fileId, openFile }: { fileId: string; openFile: FileOpener }) 
             </p>
           </div>
         )}
-        {showUI && <RightPanel file={loaded.status === 'ready' ? loaded.file : null} selection={selection} images={assets} />}
+        {showUI && (
+          <RightPanel
+            file={loaded.status === 'ready' ? loaded.file : null}
+            selection={selection}
+            serverFileId={room ? fileId : undefined}
+            readOnly={readOnly}
+            images={assets}
+          />
+        )}
       </div>
     </div>
   )
