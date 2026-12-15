@@ -1,0 +1,35 @@
+import { Link } from '@tanstack/react-router'
+import { useEditor } from './hooks.ts'
+import { formatCombo } from './shortcuts.ts'
+import { useEditorState } from './store.ts'
+import { tools } from './toolbar.ts'
+
+export function Toolbar({ fileName }: { fileName: string }) {
+  const { store } = useEditor()
+  const active = useEditorState(store, (s) => s.tool)
+  return (
+    <header className="flex h-11 shrink-0 items-center gap-3 border-b border-slate-800 bg-slate-900 px-2 text-slate-100">
+      <Link to="/" className="rounded px-2 py-1 text-sm font-semibold hover:bg-slate-800">
+        Fidma
+      </Link>
+      <div role="toolbar" aria-label="Tools" className="flex items-center gap-0.5">
+        {tools.map((tool) => (
+          <button
+            key={tool.id}
+            type="button"
+            aria-pressed={active === tool.id}
+            title={`${tool.label} (${formatCombo(tool.keys)})`}
+            onClick={() => store.set({ tool: tool.id })}
+            className={`h-8 rounded px-2 text-xs ${
+              active === tool.id ? 'bg-sky-600 text-white' : 'text-slate-300 hover:bg-slate-800'
+            }`}
+          >
+            {tool.label}
+          </button>
+        ))}
+      </div>
+      <div className="flex-1 truncate text-center text-sm text-slate-300">{fileName}</div>
+      <div className="w-24" />
+    </header>
+  )
+}
