@@ -257,6 +257,11 @@ func (s *Service) setMember(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
+		if s.OnShare != nil && userID != c.userID && body.Role > current {
+			if err := s.OnShare(c.ctx(), tx, ShareEvent{Resource: res.kind, ID: res.id, UserID: userID, Role: body.Role, ActorID: c.userID}); err != nil {
+				return err
+			}
+		}
 		return s.audit(c.ctx(), tx, c, "member.set", res.singular(), res.id, map[string]any{"user": userID, "role": body.Role.String(), "from": current.String()})
 	})
 	if err != nil {

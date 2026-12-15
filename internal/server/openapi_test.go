@@ -17,6 +17,7 @@ import (
 	"github.com/clbi/fidma/internal/backup"
 	"github.com/clbi/fidma/internal/comments"
 	"github.com/clbi/fidma/internal/config"
+	"github.com/clbi/fidma/internal/notify"
 	"github.com/clbi/fidma/internal/versions"
 	"github.com/clbi/fidma/internal/workspace"
 )
@@ -73,6 +74,7 @@ func fullServer() *Server {
 	(&backup.Service{}).Register(s)
 	versions.New(nil, nil).Register(s)
 	comments.New(nil, nil).Register(s)
+	notify.New(nil, nil, "").Register(s)
 	return s
 }
 

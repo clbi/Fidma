@@ -1102,7 +1102,6 @@ paths:
         someone gives them a role on a team, project or file. A mention
         wins over a reply for the same comment.
       x-fidma-ticket: K-03
-      x-fidma-planned: true
       parameters:
         - $ref: "#/components/parameters/Limit"
       responses:
@@ -1118,7 +1117,6 @@ paths:
       operationId: markNotificationsRead
       summary: Mark some or all of the caller's notifications read
       x-fidma-ticket: K-03
-      x-fidma-planned: true
       requestBody:
         required: true
         content:
@@ -1134,7 +1132,6 @@ paths:
       operationId: getNotificationSettings
       summary: Whether the caller gets notifications by email
       x-fidma-ticket: K-03
-      x-fidma-planned: true
       responses:
         "200":
           description: OK
@@ -1147,7 +1144,6 @@ paths:
       operationId: setNotificationSettings
       summary: Turn email notifications on or off for the caller
       x-fidma-ticket: K-03
-      x-fidma-planned: true
       requestBody:
         required: true
         content:

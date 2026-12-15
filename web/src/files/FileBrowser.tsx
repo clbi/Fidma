@@ -1,4 +1,4 @@
-import { Link } from '@tanstack/react-router'
+import { Link, useRouter } from '@tanstack/react-router'
 import { useState, type ReactNode } from 'react'
 import {
   errorMessage,
@@ -16,6 +16,7 @@ import {
   type Team,
 } from './api.ts'
 import { SignIn } from './SignIn.tsx'
+import { NotificationBell } from '../notifications/NotificationBell.tsx'
 
 export type BrowserView = { kind: 'recent' } | { kind: 'project'; projectId: string } | { kind: 'trash' }
 
@@ -42,14 +43,18 @@ const navItem = (active: boolean) =>
 function Sidebar({ view, name }: { view: BrowserView; name: string }) {
   const teams = useTeams()
   const { createTeam, logout } = useFileActions()
+  const router = useRouter()
   const [adding, setAdding] = useState(false)
   return (
     <nav aria-label="Browse" className="flex w-60 shrink-0 flex-col gap-1 border-r border-slate-200 bg-white p-3">
       <div className="mb-2 flex items-center justify-between">
         <span className="text-lg font-semibold">Fidma</span>
-        <button type="button" className="text-xs text-slate-500 hover:text-slate-800" onClick={() => logout.mutate()} title={`Signed in as ${name}`}>
-          Sign out
-        </button>
+        <span className="flex items-center gap-1">
+          <NotificationBell align="left" navigate={(link) => router.history.push(link)} />
+          <button type="button" className="text-xs text-slate-500 hover:text-slate-800" onClick={() => logout.mutate()} title={`Signed in as ${name}`}>
+            Sign out
+          </button>
+        </span>
       </div>
       <Link to="/" className={navItem(view.kind === 'recent')}>
         Recent

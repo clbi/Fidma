@@ -31,12 +31,14 @@ export interface EditorShellProps {
   mac?: boolean
   /** Comment calls; defaults to the server. */
   comments?: CommentApi
+  /** A comment thread to open, from a notification link. */
+  openComment?: string
 }
 
-export function EditorShell({ fileId, openFile = openEditorFile, mac, comments = serverComments }: EditorShellProps) {
+export function EditorShell({ fileId, openFile = openEditorFile, mac, comments = serverComments, openComment }: EditorShellProps) {
   return (
     <EditorProvider mac={mac}>
-      <Layout fileId={fileId} openFile={openFile} commentApi={comments} />
+      <Layout fileId={fileId} openFile={openFile} commentApi={comments} openComment={openComment} />
     </EditorProvider>
   )
 }
@@ -80,7 +82,17 @@ function useRoomState(room: RoomClient | undefined): RoomState | null {
   )
 }
 
-function Layout({ fileId, openFile, commentApi }: { fileId: string; openFile: FileOpener; commentApi: CommentApi }) {
+function Layout({
+  fileId,
+  openFile,
+  commentApi,
+  openComment,
+}: {
+  fileId: string
+  openFile: FileOpener
+  commentApi: CommentApi
+  openComment?: string
+}) {
   const { store } = useEditor()
   const showUI = useEditorState(store, (s) => s.showUI)
   const loaded = useOpenFile(fileId, openFile)
@@ -115,6 +127,23 @@ function Layout({ fileId, openFile, commentApi }: { fileId: string; openFile: Fi
     if (canvas && thread.anchor.pageId === canvas.engine.pageId) canvas.engine.viewport.centerOn(pinPoint(canvas.engine.scene, thread.anchor))
   }
   const commentMode = tool === 'comment' && comments !== null
+  // A thread named in the link opens once comments and the canvas are there.
+  useEffect(() => {
+    if (!openComment || !comments || !canvas) return
+    let done = false
+    const tryOpen = () => {
+      const thread = comments.current.threads.find((t) => t.id === openComment)
+      if (done || !thread) return
+      done = true
+      store.set({ tool: 'comment' })
+      comments.setFilter(thread.resolvedAt ? 'all' : comments.current.filter)
+      comments.openThread(thread.id)
+      if (thread.anchor.pageId === canvas.engine.pageId) canvas.engine.viewport.centerOn(pinPoint(canvas.engine.scene, thread.anchor))
+    }
+    tryOpen()
+    const stop = comments.subscribe(tryOpen)
+    return stop
+  }, [openComment, comments, canvas, store])
   // Images stay in this browser and go to the server's asset storage when the file is there.
   const [assets] = useState(() => new FileAssets(new LocalAssetStore(), isServerFile(fileId) ? new ServerAssetStore(fileId) : null))
   // Thumbnails for the file browser come from the people who edit (O-02).

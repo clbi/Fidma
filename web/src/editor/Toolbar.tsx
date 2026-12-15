@@ -1,4 +1,5 @@
-import { Link } from '@tanstack/react-router'
+import { Link, useRouter } from '@tanstack/react-router'
+import { NotificationBell } from '../notifications/NotificationBell.tsx'
 import type { RoomState } from '../doc/room.ts'
 import { Avatars } from './Avatars.tsx'
 import type { Presence } from './presence.ts'
@@ -31,6 +32,7 @@ export function Toolbar({
   presence?: Presence | null
 }) {
   const { store, actions } = useEditor()
+  const router = useRouter()
   const active = useEditorState(store, (s) => s.tool)
   return (
     <header className="flex h-11 shrink-0 items-center gap-3 border-b border-slate-800 bg-slate-900 px-2 text-slate-100">
@@ -69,6 +71,7 @@ export function Toolbar({
           </span>
         )}
         {presence && <Avatars presence={presence} />}
+        {sync && <NotificationBell tone="dark" navigate={(link) => router.history.push(link)} />}
       </div>
     </header>
   )

@@ -41,9 +41,13 @@ const trashRoute = createRoute({
 const editorRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/file/$fileId',
+  // ?comment=<thread id> opens a comment thread (links in notifications, K-03).
+  validateSearch: (search: Record<string, unknown>): { comment?: string } =>
+    typeof search.comment === 'string' ? { comment: search.comment } : {},
   component: function EditorPage() {
     const { fileId } = editorRoute.useParams()
-    return <EditorShell key={fileId} fileId={fileId} />
+    const { comment } = editorRoute.useSearch()
+    return <EditorShell key={fileId} fileId={fileId} openComment={comment} />
   },
 })
 

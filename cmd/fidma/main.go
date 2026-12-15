@@ -32,6 +32,7 @@ import (
 	"github.com/clbi/fidma/internal/comments"
 	"github.com/clbi/fidma/internal/config"
 	"github.com/clbi/fidma/internal/db"
+	"github.com/clbi/fidma/internal/notify"
 	"github.com/clbi/fidma/internal/room"
 	"github.com/clbi/fidma/internal/server"
 	"github.com/clbi/fidma/internal/versions"
@@ -139,7 +140,15 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready chan<
 		Rooms:        roomHandler(cfg, log, pool),
 	})
 	authSvc.Register(handler)
-	workspace.New(pool, log, cfg.BaseURL).Register(handler)
+	// Notifications (K-03) hear about shares and comments.
+	notifier := notify.New(pool, log, cfg.BaseURL)
+	if cfg.SMTP.Host != "" {
+		notifier.Mailer = notify.SMTP{Config: cfg.SMTP}
+	}
+	notifier.Register(handler)
+	workspaceSvc := workspace.New(pool, log, cfg.BaseURL)
+	workspaceSvc.OnShare = notifier.Shared
+	workspaceSvc.Register(handler)
 	stores, err := newStores(cfg)
 	if err != nil {
 		return err
@@ -153,7 +162,10 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready chan<
 	backups.Background = ctx
 	backups.Register(handler)
 	versions.New(pool, log).Register(handler)
-	comments.New(pool, log).Register(handler)
+	commentSvc := comments.New(pool, log)
+	commentSvc.Notify = notifier
+	commentSvc.Register(handler)
+	go notifier.Run(ctx, time.Minute)
 	go housekeeping(ctx, log, authSvc.Cleanup, assetSvc.Cleanup)
 	go backups.Schedule(ctx)
 	srv := &http.Server{

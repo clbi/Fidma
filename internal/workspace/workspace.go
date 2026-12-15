@@ -38,6 +38,19 @@ type Service struct {
 	pool    *pgxpool.Pool
 	log     *slog.Logger
 	baseURL string
+	// OnShare, when set, hears when someone gives another person a role or
+	// a higher one (K-03 notifications). It runs in the same transaction.
+	OnShare func(ctx context.Context, tx pgx.Tx, e ShareEvent) error
+}
+
+// ShareEvent is a role given to someone on a team, project or file.
+type ShareEvent struct {
+	// Resource is teams, projects or files.
+	Resource string
+	ID       uuid.UUID
+	UserID   uuid.UUID
+	Role     access.Role
+	ActorID  uuid.UUID
 }
 
 // New returns the service. baseURL is the installation's public URL, for

@@ -140,6 +140,27 @@ type LoginFailure struct {
 	At  time.Time `json:"at"`
 }
 
+type Notification struct {
+	ID            uuid.UUID     `json:"id"`
+	UserID        uuid.UUID     `json:"userId"`
+	Kind          string        `json:"kind"`
+	ActorID       uuid.NullUUID `json:"actorId"`
+	Resource      string        `json:"resource"`
+	ResourceID    uuid.UUID     `json:"resourceId"`
+	ThreadID      uuid.NullUUID `json:"threadId"`
+	CommentID     uuid.NullUUID `json:"commentId"`
+	Role          pgtype.Int2   `json:"role"`
+	CreatedAt     time.Time     `json:"createdAt"`
+	ReadAt        *time.Time    `json:"readAt"`
+	EmailedAt     *time.Time    `json:"emailedAt"`
+	EmailAttempts int32         `json:"emailAttempts"`
+}
+
+type NotificationSetting struct {
+	UserID uuid.UUID `json:"userId"`
+	Email  bool      `json:"email"`
+}
+
 type OidcState struct {
 	State      string    `json:"state"`
 	Provider   string    `json:"provider"`
