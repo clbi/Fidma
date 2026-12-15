@@ -333,7 +333,7 @@ export function EditorCanvas({ file, selection, fileId, assets, presence, onCanv
       detachInstance: () => detach(),
       insertInstance: (componentId, fileId) => {
         const center = engine.viewport.screenToWorld({ x: engine.viewport.width / 2, y: engine.viewport.height / 2 })
-        const main = fileId === null ? file.node(componentId) : null
+        const main = fileId === null ? file.node(componentId) : (file.record('libraries', fileId)?.nodes.find((n) => n.id === componentId) ?? null)
         const w = main && main.type !== 'page' ? main.width : 0
         const h = main && main.type !== 'page' ? main.height : 0
         const inst = createInstance(file, componentId, engine.pageId, { x: center.x - w / 2, y: center.y - h / 2 }, fileId)

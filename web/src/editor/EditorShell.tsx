@@ -167,7 +167,12 @@ function Layout({
     <div className="flex h-screen flex-col overflow-hidden bg-slate-100 text-slate-900">
       {showUI && <Toolbar fileName={fileId} fileId={fileId} sync={roomState} presence={presence} />}
       <div className="flex min-h-0 flex-1">
-        {showUI && <LeftPanel file={loaded.status === 'ready' ? loaded.file : null} selection={selection} />}
+        {showUI && <LeftPanel
+            file={loaded.status === 'ready' ? loaded.file : null}
+            selection={selection}
+            serverFileId={room ? fileId : undefined}
+            readOnly={readOnly}
+          />}
         {loaded.status === 'ready' ? (
           <div className="relative flex min-w-0 flex-1">
             <EditorCanvas

@@ -1105,7 +1105,6 @@ paths:
         offline. Clients compare `version` with the snapshot they hold to
         offer updates.
       x-fidma-ticket: S-06
-      x-fidma-planned: true
       responses:
         "200":
           description: OK, by name
@@ -1123,7 +1122,6 @@ paths:
       operationId: getLibrary
       summary: The published content of a library (viewers of the library file)
       x-fidma-ticket: S-06
-      x-fidma-planned: true
       responses:
         "200":
           description: OK
@@ -1139,7 +1137,6 @@ paths:
       operationId: getFileLibrary
       summary: What this file has published, if anything (viewers)
       x-fidma-ticket: S-06
-      x-fidma-planned: true
       responses:
         "200":
           description: OK
@@ -1159,7 +1156,6 @@ paths:
         The client sends what it publishes; the server stores it as given
         and increases the version by one.
       x-fidma-ticket: S-06
-      x-fidma-planned: true
       requestBody:
         required: true
         content:
@@ -1180,7 +1176,6 @@ paths:
       operationId: unpublishLibrary
       summary: Stop publishing the file as a library (editors); files that use it keep their copy
       x-fidma-ticket: S-06
-      x-fidma-planned: true
       responses:
         "204": { description: Unpublished }
         "403": { $ref: "#/components/responses/Forbidden" }

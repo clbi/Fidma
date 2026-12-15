@@ -1,11 +1,22 @@
 import type { FileDoc } from '../doc/file.ts'
 import { listComponents } from '../doc/systems/components.ts'
+import { enabledLibraries, libraryComponents } from '../doc/systems/libraries.ts'
 import { setOf, variantsOf } from '../doc/systems/variants.ts'
 import { useEditor } from './hooks.ts'
+import { LibrariesPanel } from './LibrariesPanel.tsx'
+import { serverLibraries, type LibraryApi } from './library-api.ts'
 import { useFileChanges } from './use-doc.ts'
 
-/** Components of the file; a click places an instance (S-01). */
-export function AssetsPanel({ file }: { file: FileDoc }) {
+interface AssetsPanelProps {
+  file: FileDoc
+  /** The file on the server; team libraries need one (S-06). */
+  serverFileId?: string
+  readOnly?: boolean
+  libraries?: LibraryApi
+}
+
+/** Components of the file and of enabled libraries; a click places an instance (S-01, S-06). */
+export function AssetsPanel({ file, serverFileId, readOnly = false, libraries = serverLibraries }: AssetsPanelProps) {
   useFileChanges(file)
   const { actions } = useEditor()
   // A component set shows once and places its first variant.
@@ -36,6 +47,27 @@ export function AssetsPanel({ file }: { file: FileDoc }) {
           ))}
         </ul>
       )}
+      {enabledLibraries(file).map((lib) => (
+        <section key={lib.id} aria-label={`Library ${lib.name}`}>
+          <h3 className="px-3 pt-3 text-[11px] font-semibold uppercase tracking-wide text-slate-500">{lib.name}</h3>
+          <ul className="mt-1">
+            {libraryComponents(lib).map((c) => (
+              <li key={c.id}>
+                <button
+                  type="button"
+                  title={c.description || 'Insert an instance'}
+                  onClick={() => actions.insertInstance(c.id, lib.id)}
+                  className="flex w-full items-center gap-2 px-3 py-1 text-left text-slate-700 hover:bg-slate-100"
+                >
+                  <span className="text-violet-600">❖</span>
+                  <span className="truncate">{c.name}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+      {serverFileId && <LibrariesPanel file={file} fileId={serverFileId} readOnly={readOnly} libraries={libraries} />}
     </div>
   )
 }

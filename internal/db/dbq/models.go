@@ -135,6 +135,18 @@ type FileUpdate struct {
 	CreatedAt time.Time     `json:"createdAt"`
 }
 
+type LibraryPublication struct {
+	FileID      uuid.UUID     `json:"fileId"`
+	Version     int64         `json:"version"`
+	Description string        `json:"description"`
+	Content     []byte        `json:"content"`
+	Components  int32         `json:"components"`
+	Styles      int32         `json:"styles"`
+	Variables   int32         `json:"variables"`
+	PublishedBy uuid.NullUUID `json:"publishedBy"`
+	PublishedAt time.Time     `json:"publishedAt"`
+}
+
 type LoginFailure struct {
 	Key string    `json:"key"`
 	At  time.Time `json:"at"`
