@@ -99,9 +99,13 @@ func (c *client) read() ([]byte, error) {
 }
 
 // expect reads the next message and checks its type; it returns the body.
+// Joined messages are skipped unless they are what is expected.
 func (c *client) expect(t byte) []byte {
 	c.t.Helper()
 	msg, err := c.read()
+	for err == nil && msg[0] == MsgJoined && t != MsgJoined {
+		msg, err = c.read()
+	}
 	if err != nil {
 		c.t.Fatalf("waiting for 0x%02x: %v", t, err)
 	}
@@ -210,19 +214,35 @@ func TestReplayOnJoin(t *testing.T) {
 	c.expect(MsgSynced)
 }
 
+// awareness encodes a y-protocols awareness update with one entry per client.
+func awareness(entries ...any) []byte {
+	out := binary.AppendUvarint(nil, uint64(len(entries)/2))
+	for i := 0; i < len(entries); i += 2 {
+		out = binary.AppendUvarint(out, entries[i].(uint64))
+		out = binary.AppendUvarint(out, 1)
+		state := entries[i+1].(string)
+		out = binary.AppendUvarint(out, uint64(len(state)))
+		out = append(out, state...)
+	}
+	return out
+}
+
 func TestAwarenessRelayAndLeft(t *testing.T) {
 	s := newServer(t, nil, nil)
 	a, _ := s.join(t, 11, 0)
 	a.expect(MsgSynced)
-	a.send(MsgAwareness, []byte("cursor-a"))
+	cursorA := awareness(uint64(11), `{"cursor":1}`)
+	a.send(MsgAwareness, cursorA)
 
 	b, _ := s.join(t, 22, 0)
-	if got := b.expect(MsgAwareness); string(got) != "cursor-a" {
+	if got := b.expect(MsgAwareness); !bytes.Equal(got, cursorA) {
 		t.Fatalf("awareness on join = %q", got)
 	}
 	b.expect(MsgSynced)
-	b.send(MsgAwareness, []byte("cursor-b"))
-	if got := a.expect(MsgAwareness); string(got) != "cursor-b" {
+	a.expect(MsgJoined)
+	cursorB := awareness(uint64(22), `{"cursor":2}`)
+	b.send(MsgAwareness, cursorB)
+	if got := a.expect(MsgAwareness); !bytes.Equal(got, cursorB) {
 		t.Fatalf("awareness relay = %q", got)
 	}
 
@@ -232,6 +252,63 @@ func TestAwarenessRelayAndLeft(t *testing.T) {
 	}
 	if err := json.Unmarshal(a.expect(MsgLeft), &left); err != nil || left.ClientID != 22 {
 		t.Fatalf("left = %+v %v", left, err)
+	}
+}
+
+func TestAwarenessOnlyForOwnClient(t *testing.T) {
+	s := newServer(t, nil, nil)
+	a, _ := s.join(t, 11, 0)
+	a.expect(MsgSynced)
+	b, _ := s.join(t, 22, 0)
+	b.expect(MsgSynced)
+	a.expect(MsgJoined)
+
+	// b claims to move a's cursor and its own: only its own entry is relayed.
+	b.send(MsgAwareness, awareness(uint64(11), `{"fake":true}`, uint64(22), `{"cursor":2}`))
+	if got, want := a.expect(MsgAwareness), awareness(uint64(22), `{"cursor":2}`); !bytes.Equal(got, want) {
+		t.Fatalf("relayed %q, want %q", got, want)
+	}
+	// Only someone else's entry: nothing is relayed.
+	b.send(MsgAwareness, awareness(uint64(11), `null`))
+	a.send(MsgAwareness, awareness(uint64(11), `{"cursor":1}`))
+	if got := b.expect(MsgAwareness); !bytes.Equal(got, awareness(uint64(11), `{"cursor":1}`)) {
+		t.Fatalf("b got %q", got)
+	}
+	// A malformed update closes the connection.
+	b.send(MsgAwareness, []byte{0x05, 0x01})
+	b.expectClose(websocket.StatusPolicyViolation)
+}
+
+func TestInitAndJoinedNamePeople(t *testing.T) {
+	s := newServer(t, nil, func(r *http.Request, _ string) (Access, error) {
+		name := r.URL.Query().Get("as")
+		return Access{Peer: Peer{UserID: "u-" + name, Name: name}, CanEdit: true}, nil
+	})
+	join := func(name string, clientID uint64) (*client, map[string]any) {
+		c := s.dial(t, fileID+"?as="+name)
+		c.hello(clientID, 0)
+		var init map[string]any
+		if err := json.Unmarshal(c.expect(MsgInit), &init); err != nil {
+			t.Fatal(err)
+		}
+		c.expect(MsgSynced)
+		return c, init
+	}
+	a, initA := join("Ada", 11)
+	if you := initA["you"].(map[string]any); you["name"] != "Ada" || you["userId"] != "u-Ada" || you["clientId"] != float64(11) {
+		t.Fatalf("you = %v", you)
+	}
+	_, initB := join("Bo", 22)
+	peers := initB["peers"].([]any)
+	if len(peers) != 1 || peers[0].(map[string]any)["clientId"] != float64(11) || peers[0].(map[string]any)["name"] != "Ada" {
+		t.Fatalf("peers = %v", peers)
+	}
+	var joined peerInfo
+	if err := json.Unmarshal(a.expect(MsgJoined), &joined); err != nil {
+		t.Fatal(err)
+	}
+	if joined != (peerInfo{ClientID: 22, UserID: "u-Bo", Name: "Bo"}) {
+		t.Fatalf("joined = %+v", joined)
 	}
 }
 

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test, vi } from 'vitest'
+import * as awarenessProtocol from 'y-protocols/awareness'
 import * as Y from 'yjs'
 import { FileDoc } from './file.ts'
 import { MSG, RoomClient, roomUrl, type RoomSocket } from './room.ts'
@@ -31,11 +32,14 @@ class FakeRoom {
     const view = new DataView(body.buffer, body.byteOffset, body.byteLength)
     switch (data[0]) {
       case MSG.hello: {
-        const { since } = JSON.parse(new TextDecoder().decode(body)) as { since: number }
+        const { since, clientId } = JSON.parse(new TextDecoder().decode(body)) as { since: number; clientId: number }
         const seed = !this.readOnly && this.log.length === 0 && this.seeder === null
         if (seed) this.seeder = from
+        from.peer = { clientId, userId: `u${clientId}`, name: `Person ${clientId}` }
+        const peers = [...this.conns].map((o) => o.peer)
+        for (const o of this.conns) this.deliver(o, json(MSG.joined, from.peer))
         this.conns.add(from)
-        this.deliver(from, json(MSG.init, { seed, readOnly: this.readOnly, head: this.log.length, peers: [] }))
+        this.deliver(from, json(MSG.init, { seed, readOnly: this.readOnly, head: this.log.length, you: from.peer, peers }))
         for (const u of this.log) if (u.seq > since) this.deliver(from, updateFrame(u.seq, u.data))
         for (const o of this.conns) if (o !== from && o.awareness) this.deliver(from, frame(MSG.awareness, o.awareness))
         this.deliver(from, frame(MSG.synced))
@@ -69,8 +73,9 @@ class FakeRoom {
   }
 
   drop(sock: FakeSocket) {
-    this.conns.delete(sock)
+    if (!this.conns.delete(sock)) return
     if (this.seeder === sock) this.seeder = null
+    for (const o of this.conns) this.deliver(o, json(MSG.left, { clientId: sock.peer?.clientId }))
   }
 }
 
@@ -78,6 +83,7 @@ class FakeSocket implements RoomSocket {
   binaryType = 'blob'
   readyState = 0
   awareness: Uint8Array | null = null
+  peer: { clientId: number; userId: string; name: string } | null = null
   onopen: RoomSocket['onopen'] = null
   onmessage: RoomSocket['onmessage'] = null
   onclose: RoomSocket['onclose'] = null
@@ -274,5 +280,36 @@ describe('room client', () => {
     await settle()
     const state = b.awareness.getStates().get(a.file.ydoc.clientID)
     expect(state).toEqual({ user: { name: 'Ada' } })
+  })
+
+  test('the server names the people in the room', async () => {
+    const room = new FakeRoom()
+    const a = client(room)
+    await settle()
+    expect(a.current.you?.clientId).toBe(a.file.ydoc.clientID)
+    expect(a.current.peers).toEqual([])
+    const b = client(room)
+    await settle()
+    const id = b.file.ydoc.clientID
+    expect(b.current.peers.map((p) => p.clientId)).toEqual([a.file.ydoc.clientID])
+    expect(a.current.peers).toEqual([{ clientId: id, userId: `u${id}`, name: `Person ${id}` }])
+    b.destroy()
+    await settle()
+    expect(a.current.peers).toEqual([])
+  })
+
+  test('only the own awareness state is sent', async () => {
+    const room = new FakeRoom()
+    const a = client(room)
+    await settle()
+    const b = client(room)
+    await settle()
+    a.awareness.setLocalStateField('cursor', { x: 1, y: 2 })
+    await settle()
+    const sent = room.sent.length
+    // b times out a's state locally; that must not go back to the room.
+    awarenessProtocol.removeAwarenessStates(b.awareness, [a.file.ydoc.clientID], 'timeout')
+    await settle()
+    expect(room.sent.length).toBe(sent)
   })
 })
