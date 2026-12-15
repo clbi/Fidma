@@ -11,8 +11,14 @@ import (
 
 func get(t *testing.T, h http.Handler, path string) *httptest.ResponseRecorder {
 	t.Helper()
+	return serve(h, mustReq(http.MethodGet, path))
+}
+
+func mustReq(method, path string) *http.Request { return httptest.NewRequest(method, path, nil) }
+
+func serve(h http.Handler, r *http.Request) *httptest.ResponseRecorder {
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+	h.ServeHTTP(rec, r)
 	return rec
 }
 
@@ -65,6 +71,9 @@ func TestRoutes(t *testing.T) {
 	rec := get(t, s, "/api/v1/nothing")
 	if rec.Code != http.StatusNotFound || rec.Header().Get("Content-Type") != "application/json" {
 		t.Errorf("api 404: %d %s", rec.Code, rec.Header().Get("Content-Type"))
+	}
+	if rec := get(t, s, "/api/v1/meta"); rec.Header().Get("X-Request-ID") == "" {
+		t.Error("no request id")
 	}
 }
 
