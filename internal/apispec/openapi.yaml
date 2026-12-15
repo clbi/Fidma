@@ -190,6 +190,8 @@ paths:
       tags: [users]
       operationId: inviteUser
       summary: Create a local account and return its one-time setup link (admins)
+      description: |
+        Inviting the email of a removed person brings their account back.
       x-fidma-ticket: F-06
       requestBody:
         required: true
@@ -205,6 +207,53 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "409": { $ref: "#/components/responses/Conflict" }
+
+  /users/{userId}:
+    parameters:
+      - name: userId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    delete:
+      tags: [users]
+      operationId: deleteUser
+      summary: Remove a person from the installation (admins)
+      description: |
+        Disables the account: the person is signed out everywhere, can no
+        longer sign in and no longer shows in lists. Files, comments and
+        versions they made stay as they are. Inviting the same email again
+        brings the account back. An admin cannot remove themselves or the
+        last admin.
+      x-fidma-ticket: F-06
+      x-fidma-planned: true
+      responses:
+        "204": { description: Removed }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /users/{userId}/password-reset:
+    parameters:
+      - name: userId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    post:
+      tags: [users]
+      operationId: resetUserPassword
+      summary: Create a one-time link where the person sets a new password (admins)
+      description: |
+        Earlier links for the person stop working. The current password
+        keeps working until a new one is set.
+      x-fidma-ticket: F-06
+      x-fidma-planned: true
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Invitation" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
 
   /admin/backups:
     get:
