@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "fractional-indexing": "^3.2.0",
+    "rbush": "^4.0.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "y-indexeddb": "^9.0.12",
@@ -22,6 +23,7 @@
     "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.3",
     "@types/node": "^26.6.6",
+    "@types/rbush": "^4.0.0",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
