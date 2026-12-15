@@ -32,10 +32,14 @@ import (
 	"github.com/clbi/fidma/internal/comments"
 	"github.com/clbi/fidma/internal/config"
 	"github.com/clbi/fidma/internal/db"
+	"github.com/clbi/fidma/internal/docjs"
 	"github.com/clbi/fidma/internal/libraries"
+	"github.com/clbi/fidma/internal/mcpserver"
 	"github.com/clbi/fidma/internal/notify"
+	"github.com/clbi/fidma/internal/oauth"
 	"github.com/clbi/fidma/internal/room"
 	"github.com/clbi/fidma/internal/server"
+	"github.com/clbi/fidma/internal/tools"
 	"github.com/clbi/fidma/internal/versions"
 	"github.com/clbi/fidma/internal/web"
 	"github.com/clbi/fidma/internal/workspace"
@@ -133,12 +137,17 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready chan<
 			"email", cfg.BootstrapAdminEmail, "link", link)
 	}
 
+	hub, rooms := roomHandler(cfg, log, pool)
+	docs, err := docjs.New(2)
+	if err != nil {
+		return err
+	}
 	handler := server.New(server.Deps{
 		Log:          log,
 		Ready:        pool.Ping,
 		Frontend:     web.Handler(),
 		Authenticate: authSvc.Middleware,
-		Rooms:        roomHandler(cfg, log, pool),
+		Rooms:        rooms,
 	})
 	authSvc.Register(handler)
 	// Notifications (K-03) hear about shares and comments.
@@ -168,7 +177,15 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready chan<
 	commentSvc.Register(handler)
 	go notifier.Run(ctx, time.Minute)
 	libraries.New(pool, log).Register(handler)
-	go housekeeping(ctx, log, authSvc.Cleanup, assetSvc.Cleanup)
+	oauthSvc := oauth.New(pool, log, cfg.BaseURL, cfg.DevMode)
+	oauthSvc.Enabled, oauthSvc.Write = cfg.AI.MCP, cfg.AI.MCPWrite
+	oauthSvc.Clients = oauth.DefaultClients.With(cfg.AI.MCPClients)
+	oauthSvc.Register(handler)
+	toolEnv := tools.Env{API: tools.APICaller{Handler: handler}, Files: &tools.Files{Pool: pool, Hub: hub, Docs: docs}, BaseURL: cfg.BaseURL}
+	mcpSrv := &mcpserver.Server{Pool: pool, OAuth: oauthSvc, Env: toolEnv, Log: log, Version: buildinfo.Version,
+		Enabled: cfg.AI.MCP, Write: cfg.AI.MCPWrite}
+	handler.HandlePublic("/mcp", mcpSrv.Handler())
+	go housekeeping(ctx, log, authSvc.Cleanup, assetSvc.Cleanup, oauthSvc.Cleanup)
 	go backups.Schedule(ctx)
 	srv := &http.Server{
 		Handler:           handler,
@@ -209,7 +226,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready chan<
 
 // roomHandler serves file rooms, with their logs in Postgres. Joining needs
 // at least the viewer role on the file; editors and owners may write.
-func roomHandler(cfg config.Config, log *slog.Logger, pool *pgxpool.Pool) http.Handler {
+func roomHandler(cfg config.Config, log *slog.Logger, pool *pgxpool.Pool) (*room.Hub, http.Handler) {
 	store := room.NewPGStore(pool)
 	store.Log = log
 	hub := room.NewHub(store, log)
@@ -220,7 +237,7 @@ func roomHandler(cfg config.Config, log *slog.Logger, pool *pgxpool.Pool) http.H
 	if cfg.DevMode {
 		origins = append(origins, "localhost:*", "127.0.0.1:*")
 	}
-	return hub.Handler(fileRoomAccess(pool), origins)
+	return hub, hub.Handler(fileRoomAccess(pool), origins)
 }
 
 // fileRoomAccess decides who may join a file's room: viewers and commenters

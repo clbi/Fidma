@@ -101,3 +101,15 @@ describe('docjs', () => {
     expect(cachedSeq('f')).toBe(-1)
   })
 })
+
+describe('locate', () => {
+  test('sums positions up to the page', () => {
+    const { file } = seeded()
+    const page = file.pages()[0]
+    const frame = file.addNode('frame', { parentId: page.id }, { x: 100, y: 50 })
+    const rect = file.addNode('rectangle', { parentId: frame.id }, { x: 10, y: 5 })
+    expect(handle([file.encode()], { read: { kind: 'locate', ids: [rect.id] } }).result).toEqual([
+      { id: rect.id, pageId: page.id, x: 110, y: 55 },
+    ])
+  })
+})

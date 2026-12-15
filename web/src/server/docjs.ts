@@ -32,6 +32,8 @@ export type Read =
   | { kind: 'tree'; rootId?: NodeId; depth?: number; limit?: number }
   | { kind: 'nodes'; ids: NodeId[] }
   | { kind: 'search'; query: string; rootId?: NodeId; limit?: number }
+  /** The page a node is on and its top left in page coordinates (rotation ignored). */
+  | { kind: 'locate'; ids: NodeId[] }
 
 /**
  * One edit. Nodes made earlier in the same request can be named by their
@@ -266,9 +268,26 @@ function read(file: FileDoc, req: Read): unknown {
       }
       return found
     }
+    case 'locate':
+      return req.ids.map((id) => locate(file, id))
     default:
       throw new Error(`unknown read ${String((req as { kind: unknown }).kind)}`)
   }
+}
+
+function locate(file: FileDoc, id: NodeId): { id: NodeId; pageId: NodeId; x: number; y: number } {
+  let node: FidmaNode | null = mustNode(file, id)
+  let x = 0
+  let y = 0
+  while (node && node.type !== 'page') {
+    if ('x' in node) {
+      x += node.x
+      y += node.y
+    }
+    node = node.parentId ? file.node(node.parentId) : null
+  }
+  if (!node) throw new Error(`node ${id} is not on a page`)
+  return { id, pageId: node.id, x: round(x), y: round(y) }
 }
 
 function mustNode(file: FileDoc, id: NodeId): FidmaNode {
