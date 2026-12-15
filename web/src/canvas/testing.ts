@@ -76,13 +76,37 @@ export function recordingCanvas(width = 300, height = 150): CanvasTarget & { cal
     return obj
   }
   for (const m of ['createLinearGradient', 'createRadialGradient', 'createConicGradient', 'createPattern']) ctx[m] = paintObject(m)
-  ctx.getTransform = () => ({ token: 'transform' })
+  // Track the current transform so getTransform works like a real context.
+  let m = [1, 0, 0, 1, 0, 0]
+  const mul = (a: number[], b: number[]) => [
+    a[0] * b[0] + a[2] * b[1],
+    a[1] * b[0] + a[3] * b[1],
+    a[0] * b[2] + a[2] * b[3],
+    a[1] * b[2] + a[3] * b[3],
+    a[0] * b[4] + a[2] * b[5] + a[4],
+    a[1] * b[4] + a[3] * b[5] + a[5],
+  ]
+  const recordSet = ctx.setTransform as (...a: unknown[]) => void
+  const recordTransform = ctx.transform as (...a: unknown[]) => void
+  ctx.setTransform = (...args: unknown[]) => {
+    const a = args[0] as { a?: number } | number
+    m = typeof a === 'object' ? [a.a!, (a as DOMMatrix).b, (a as DOMMatrix).c, (a as DOMMatrix).d, (a as DOMMatrix).e, (a as DOMMatrix).f] : (args as number[])
+    recordSet(...args)
+  }
+  ctx.transform = (...args: unknown[]) => {
+    m = mul(m, args as number[])
+    recordTransform(...args)
+  }
+  ctx.getTransform = () => ({ a: m[0], b: m[1], c: m[2], d: m[3], e: m[4], f: m[5] })
+  const matrices: number[][] = []
   ctx.measureText = (text: string) => ({ width: text.length * 8, actualBoundingBoxAscent: 8, actualBoundingBoxDescent: 2, fontBoundingBoxAscent: 10, fontBoundingBoxDescent: 3 })
   ctx.save = () => {
+    matrices.push(m)
     stack.push({ ...state })
     calls.push({ op: 'save', args: [] })
   }
   ctx.restore = () => {
+    m = matrices.pop() ?? m
     Object.assign(state, stack.pop())
     calls.push({ op: 'restore', args: [] })
   }
