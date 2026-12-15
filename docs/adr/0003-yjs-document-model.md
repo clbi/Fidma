@@ -23,6 +23,36 @@ per-user undo. ProWiki already relays Yjs updates for pages (`internal/collab`).
 - The TypeScript schema in `web/src/doc/schema.ts` is the contract every
   track builds on. Changes to it need a schema version bump and a migration.
 
+## Layout in detail (D-01)
+
+The types and helpers are in `web/src/doc/schema.ts`; this section is the
+summary.
+
+| Shared type | Yjs type | Content |
+|---|---|---|
+| `meta` | `Y.Map` | `schemaVersion` (number, currently 1) and file settings |
+| `pages` | `Y.Array<string>` | Page node ids in display order |
+| `nodes` | `Y.Map<Y.Map>` | One map per node, keyed by node id |
+
+- A node map holds `id`, `type`, `parentId` (null only for pages), `index`
+  and the fields of its type. Values are plain JSON. Compound values (fills,
+  strokes, effects, vector networks, text runs, instance overrides) are
+  replaced whole, so concurrent edits of one field are last writer wins.
+- Missing fields read as the defaults of the node type (`NODE_DEFAULTS`), so
+  an optional field can be added without a version bump.
+- Siblings are ordered by `index` (fractional index, base 62, from the
+  `fractional-indexing` package), then by node id when two indexes are
+  equal after concurrent inserts.
+- Node ids are 16 random characters from `[0-9a-zA-Z]`.
+- An instance has no child nodes; its content comes from the main
+  component and its `overrides`.
+- `buildTree` derives the tree. Its repair rules, the same on every client:
+  pages come from `pages`, then unlisted page nodes by id; a node whose
+  parent is missing, is itself or cannot have children is an orphan; a
+  cycle is broken at its member with the smallest id; orphans go on the
+  first page at their stored index. Repairs are not written back by the
+  reader.
+
 ## Consequences
 - Server code stays small and generic; all design logic is in the browser.
 - Server-side features that need the content (MCP, thumbnails, search) load
