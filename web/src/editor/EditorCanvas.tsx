@@ -13,6 +13,9 @@ import { SelectTool, writePatches } from './tools/select.ts'
 import { ShapeTool } from './tools/shape.ts'
 import { TextTool } from './tools/text.ts'
 import { TextEditor } from './text-editor.ts'
+import { VectorEditor } from './vector-editor.ts'
+import { PenTool } from './tools/pen.ts'
+import { booleanNodes, flattenNodes } from './path-ops.ts'
 import type { CanvasTool, ToolContext, ToolPointer } from './tools/types.ts'
 import type { ToolId } from './toolbar.ts'
 import { PRESET_GAP } from './tools/frame-presets.ts'
@@ -66,6 +69,7 @@ export function EditorCanvas({ file, selection }: EditorCanvasProps) {
       let engine: CanvasEngine
       let tool: CanvasTool | null = null
       let textEditor: TextEditor | null = null
+      let vectorEditor: VectorEditor | null = null
       let panning = false
       try {
         engine = new CanvasEngine(sceneCanvas, {
@@ -83,9 +87,11 @@ export function EditorCanvas({ file, selection }: EditorCanvasProps) {
               selection: selection.list,
               hover: shown.hover,
               marquee: shown.marquee,
-              hideHandles: shown.transforming || textEditor?.editing != null,
+              hideHandles: shown.transforming || textEditor?.editing != null || vectorEditor?.editing != null,
             })
             textEditor?.drawOverlay(ctx, viewport)
+            vectorEditor?.drawOverlay(ctx, viewport)
+            shown.drawOverlay?.(ctx, viewport)
           },
           input: { onPanningChange: (p) => {
             panning = p
@@ -111,7 +117,10 @@ export function EditorCanvas({ file, selection }: EditorCanvasProps) {
         invalidate: () => engine.invalidate(),
         setTool: (id) => store.set({ tool: id }),
         editText: (id, at) => textEditor?.start(id, at),
+        editVector: (id) => vectorEditor?.start(id),
       }
+      vectorEditor = new VectorEditor({ ...ctx, onChange: () => engine.invalidate() })
+      const vectors = vectorEditor
       const renderer = engine.renderer
       if (renderer instanceof Canvas2DRenderer) {
         textEditor = new TextEditor({
@@ -134,6 +143,7 @@ export function EditorCanvas({ file, selection }: EditorCanvasProps) {
         line: new LineTool('line', ctx),
         arrow: new LineTool('arrow', ctx),
         text: new TextTool(ctx),
+        pen: new PenTool(ctx),
       }
       const chosen = () => canvasTools[store.get().tool] ?? null
       // The tool that got the pointer down keeps the gesture, even if the tool changes meanwhile.
@@ -141,18 +151,41 @@ export function EditorCanvas({ file, selection }: EditorCanvasProps) {
       tool = select
       const live: Live = { tool: select, active: () => active, engine, pageId }
       const removeShortcuts = [
-        ...selectionShortcuts(file, selection, live, () => {
-          if (!texts?.editing) return false
-          texts.finish()
-          return true
+        ...selectionShortcuts(file, selection, live, {
+          escape: () => {
+            if (chosen()?.finish?.()) return true
+            if (texts?.editing) {
+              texts.finish()
+              return true
+            }
+            if (vectors.editing) {
+              vectors.stop()
+              return true
+            }
+            return false
+          },
+          remove: () => vectors.deleteSelected(),
         }),
         {
-          id: 'text.edit',
+          id: 'selection.edit',
           keys: 'Enter',
-          description: 'Edit the selected text',
+          description: 'Finish the path, or edit the selected text or vector',
           run: () => {
+            if (chosen()?.finish?.()) return
             const [id] = selection.list
-            if (selection.size === 1 && scene.get(id)?.type === 'text') texts?.start(id, 'all')
+            if (selection.size !== 1) return
+            const type = scene.get(id)?.type
+            if (type === 'text') texts?.start(id, 'all')
+            else if (type === 'vector') vectors.start(id)
+          },
+        },
+        {
+          id: 'selection.flatten',
+          keys: 'Mod+E',
+          description: 'Flatten the selection into vectors',
+          run: () => {
+            const ids = flattenNodes(file, scene, selection.list)
+            if (ids.length > 0) selection.set(ids)
           },
         },
       ].map((sc) => shortcuts.register(sc))
@@ -172,6 +205,14 @@ export function EditorCanvas({ file, selection }: EditorCanvasProps) {
       textStyle: (id, patch) => texts?.applyStyle(id, patch),
       textList: (id, listType) => texts?.setListType(id, listType),
       textAlign: (id, align) => texts?.setAlign(id, align),
+      flatten: () => {
+        const ids = flattenNodes(file, scene, selection.list)
+        if (ids.length > 0) selection.set(ids)
+      },
+      boolean: (op) => {
+        const id = booleanNodes(file, scene, selection.list, op)
+        if (id) selection.set([id])
+      },
       textEditing: () => {
         const id = texts?.editing
         const range = texts?.range
@@ -207,6 +248,7 @@ export function EditorCanvas({ file, selection }: EditorCanvasProps) {
 
       let handDrag: { x: number; y: number } | null = null
       let textDrag = false
+      let vectorDrag = false
       let captured: number | null = null
       const onDown = (e: PointerEvent) => {
         if (e.button !== 0) return
@@ -221,6 +263,13 @@ export function EditorCanvas({ file, selection }: EditorCanvasProps) {
             return
           }
         }
+        if (vectors.editing) {
+          const p = pointer(e)
+          if (vectors.pointerDown(p.world, p.shift)) {
+            vectorDrag = true
+            return
+          }
+        }
         if (store.get().tool === 'hand') {
           handDrag = { x: e.clientX, y: e.clientY }
           return
@@ -232,6 +281,10 @@ export function EditorCanvas({ file, selection }: EditorCanvasProps) {
       const onMove = (e: PointerEvent) => {
         if (textDrag) {
           texts?.pointerMove(pointer(e).world)
+          return
+        }
+        if (vectorDrag) {
+          vectors.pointerMove(pointer(e).world, e.altKey)
           return
         }
         if (handDrag) {
@@ -252,6 +305,11 @@ export function EditorCanvas({ file, selection }: EditorCanvasProps) {
           texts?.pointerUp()
           return
         }
+        if (vectorDrag) {
+          vectorDrag = false
+          vectors.pointerUp()
+          return
+        }
         if (handDrag) {
           handDrag = null
           return
@@ -264,6 +322,8 @@ export function EditorCanvas({ file, selection }: EditorCanvasProps) {
       const onCancel = () => {
         handDrag = null
         textDrag = false
+        if (vectorDrag) vectors.pointerUp()
+        vectorDrag = false
         active?.cancel()
         active = null
       }
@@ -287,6 +347,9 @@ export function EditorCanvas({ file, selection }: EditorCanvasProps) {
         if (toolNow !== lastTool) {
           lastTool = toolNow
           if (toolNow !== 'move' && texts?.editing) texts.stop()
+          if (toolNow !== 'move' && vectors.editing) vectors.stop()
+          // A path being drawn ends when another tool is picked.
+          for (const t of Object.values(canvasTools)) if (t !== chosen()) t.finish?.({ keepTool: true })
         }
         updateCursor()
       })
@@ -318,7 +381,14 @@ export function EditorCanvas({ file, selection }: EditorCanvasProps) {
   return <CanvasHost mount={mount} />
 }
 
-function selectionShortcuts(file: FileDoc, selection: Selection, l: Live, finishText: () => boolean): Shortcut[] {
+interface ShortcutHooks {
+  /** Ends a mode (path, text or vector editing); true when one ended. */
+  escape: () => boolean
+  /** Deletes something inside a mode (vector points); true when it did. */
+  remove: () => boolean
+}
+
+function selectionShortcuts(file: FileDoc, selection: Selection, l: Live, hooks: ShortcutHooks): Shortcut[] {
   const nudge = (dx: number, dy: number) => () => {
     if (selection.size === 0) return
     const patches = moveNodes(l.engine.scene, selection.list.filter((id) => !l.engine.scene.isLocked(id)), { x: dx, y: dy })
@@ -331,6 +401,7 @@ function selectionShortcuts(file: FileDoc, selection: Selection, l: Live, finish
     ['ArrowDown', 0, 1],
   ]
   const remove = () => {
+    if (hooks.remove()) return
     if (selection.size === 0) return
     const ids = [...selection.list]
     selection.clear()
@@ -358,7 +429,7 @@ function selectionShortcuts(file: FileDoc, selection: Selection, l: Live, finish
       keys: 'Escape',
       description: 'Select parent, or clear the selection',
       run: () => {
-        if (finishText()) return
+        if (hooks.escape()) return
         const active = l.active()
         if (active && active.gesture !== 'idle') {
           active.cancel()

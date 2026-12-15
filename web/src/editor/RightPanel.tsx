@@ -4,6 +4,7 @@ import { FRAME_PRESETS } from './tools/frame-presets.ts'
 import type { FileDoc } from '../doc/file.ts'
 import type { Selection } from './selection.ts'
 import { TextPanel } from './TextPanel.tsx'
+import { PathPanel } from './PathPanel.tsx'
 import { useNode, useSelection } from './use-doc.ts'
 
 const tabs: { id: RightTab; label: string }[] = [
@@ -66,6 +67,8 @@ export function RightPanel({ file, selection }: { file: FileDoc | null; selectio
       <div role="tabpanel" className="flex-1 overflow-auto text-slate-400">
         {tab === 'design' && node?.type === 'text' ? (
           <TextPanel node={node} />
+        ) : tab === 'design' && selected.length > 0 ? (
+          <PathPanel count={selected.length} />
         ) : (
           <p className="p-3">Select a layer to see its properties</p>
         )}
