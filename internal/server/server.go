@@ -83,7 +83,8 @@ func (s *Server) Handle(pattern string, h http.Handler) {
 func (s *Server) serveAPI(w http.ResponseWriter, r *http.Request) {
 	h, pattern := s.api.Handler(r)
 	if pattern != "" {
-		h.ServeHTTP(w, r)
+		// ServeHTTP, not h: only the mux sets the request's path values.
+		s.api.ServeHTTP(w, r)
 		return
 	}
 	probe := httptest.NewRecorder()

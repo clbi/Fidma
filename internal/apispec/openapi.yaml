@@ -205,7 +205,6 @@ paths:
       operationId: listTeams
       summary: Teams the caller can see
       x-fidma-ticket: F-07
-      x-fidma-planned: true
       responses:
         "200":
           description: OK
@@ -220,7 +219,6 @@ paths:
       operationId: createTeam
       summary: Create a team; the caller becomes its owner
       x-fidma-ticket: F-07
-      x-fidma-planned: true
       requestBody:
         required: true
         content:
@@ -240,7 +238,6 @@ paths:
       tags: [teams]
       operationId: getTeam
       x-fidma-ticket: F-07
-      x-fidma-planned: true
       responses:
         "200":
           description: OK
@@ -253,7 +250,6 @@ paths:
       operationId: updateTeam
       summary: Rename a team
       x-fidma-ticket: F-07
-      x-fidma-planned: true
       requestBody:
         required: true
         content:
@@ -273,7 +269,6 @@ paths:
       operationId: deleteTeam
       summary: Delete an empty team (no projects, trashed ones included)
       x-fidma-ticket: F-07
-      x-fidma-planned: true
       responses:
         "204": { description: Deleted }
         "403": { $ref: "#/components/responses/Forbidden" }
@@ -288,7 +283,6 @@ paths:
       operationId: listProjects
       summary: Projects in a team, not in the trash
       x-fidma-ticket: F-07
-      x-fidma-planned: true
       responses:
         "200":
           description: OK
@@ -302,7 +296,6 @@ paths:
       tags: [projects]
       operationId: createProject
       x-fidma-ticket: F-07
-      x-fidma-planned: true
       requestBody:
         required: true
         content:
@@ -324,7 +317,6 @@ paths:
       tags: [projects]
       operationId: getProject
       x-fidma-ticket: F-07
-      x-fidma-planned: true
       responses:
         "200":
           description: OK
@@ -337,7 +329,6 @@ paths:
       operationId: updateProject
       summary: Rename a project or move it to another team
       x-fidma-ticket: F-07
-      x-fidma-planned: true
       requestBody:
         required: true
         content:
@@ -357,7 +348,6 @@ paths:
       operationId: deleteProject
       summary: Permanently delete a project that is in the trash, with its files
       x-fidma-ticket: F-07
-      x-fidma-planned: true
       responses:
         "204": { description: Deleted }
         "403": { $ref: "#/components/responses/Forbidden" }
@@ -370,7 +360,6 @@ paths:
       tags: [projects]
       operationId: trashProject
       x-fidma-ticket: F-07
-      x-fidma-planned: true
       responses:
         "200":
           description: Moved to the trash
@@ -386,7 +375,6 @@ paths:
       tags: [projects]
       operationId: restoreProject
       x-fidma-ticket: F-07
-      x-fidma-planned: true
       responses:
         "200":
           description: Restored from the trash
@@ -404,7 +392,6 @@ paths:
       operationId: listFiles
       summary: Files in a project, not in the trash, most recently edited first
       x-fidma-ticket: F-07
-      x-fidma-planned: true
       responses:
         "200":
           description: OK
@@ -419,7 +406,6 @@ paths:
       operationId: createFile
       summary: Create an empty file; the browser writes its first page when it opens it
       x-fidma-ticket: F-07
-      x-fidma-planned: true
       requestBody:
         required: true
         content:
@@ -440,7 +426,6 @@ paths:
       operationId: listRecentFiles
       summary: Files the caller can see, most recently edited first
       x-fidma-ticket: F-07
-      x-fidma-planned: true
       parameters:
         - $ref: "#/components/parameters/Limit"
       responses:
@@ -458,7 +443,6 @@ paths:
       operationId: listTrash
       summary: Projects and files in the trash that the caller can restore
       x-fidma-ticket: F-07
-      x-fidma-planned: true
       responses:
         "200":
           description: OK
@@ -474,7 +458,6 @@ paths:
       operationId: getFile
       summary: File details and the caller's role on it
       x-fidma-ticket: F-07
-      x-fidma-planned: true
       responses:
         "200":
           description: OK
@@ -487,7 +470,6 @@ paths:
       operationId: updateFile
       summary: Rename a file or move it to another project
       x-fidma-ticket: F-07
-      x-fidma-planned: true
       requestBody:
         required: true
         content:
@@ -507,7 +489,6 @@ paths:
       operationId: deleteFile
       summary: Permanently delete a file that is in the trash
       x-fidma-ticket: F-07
-      x-fidma-planned: true
       responses:
         "204": { description: Deleted }
         "403": { $ref: "#/components/responses/Forbidden" }
@@ -521,7 +502,6 @@ paths:
       operationId: duplicateFile
       summary: Copy a file with its current content into the same or another project
       x-fidma-ticket: F-07
-      x-fidma-planned: true
       requestBody:
         content:
           application/json:
@@ -541,7 +521,6 @@ paths:
       tags: [files]
       operationId: trashFile
       x-fidma-ticket: F-07
-      x-fidma-planned: true
       responses:
         "200":
           description: Moved to the trash
@@ -557,7 +536,6 @@ paths:
       tags: [files]
       operationId: restoreFile
       x-fidma-ticket: F-07
-      x-fidma-planned: true
       responses:
         "200":
           description: Restored from the trash
@@ -573,7 +551,6 @@ paths:
       tags: [files]
       operationId: getFileThumbnail
       x-fidma-ticket: F-07
-      x-fidma-planned: true
       responses:
         "200":
           description: The thumbnail
@@ -588,7 +565,6 @@ paths:
       operationId: putFileThumbnail
       summary: Replace the thumbnail (editors; at most 512 KB)
       x-fidma-ticket: F-07
-      x-fidma-planned: true
       requestBody:
         required: true
         content:

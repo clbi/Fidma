@@ -14,6 +14,7 @@ import (
 	"github.com/clbi/fidma/internal/apispec"
 	"github.com/clbi/fidma/internal/auth"
 	"github.com/clbi/fidma/internal/config"
+	"github.com/clbi/fidma/internal/workspace"
 )
 
 type operation struct {
@@ -62,6 +63,7 @@ func specOperations(t *testing.T) map[string]operation {
 func fullServer() *Server {
 	s := New(Deps{})
 	auth.New(config.Config{LocalAccounts: true}, nil, slog.New(slog.DiscardHandler)).Register(s)
+	workspace.New(nil, slog.New(slog.DiscardHandler)).Register(s)
 	return s
 }
 
