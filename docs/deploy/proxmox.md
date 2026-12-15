@@ -41,7 +41,10 @@ for `fidma-db`.
 
 ## 2. Database container
 
-On the Proxmox host, as root:
+On the Proxmox host, as root. The ids 211 and 212 are examples: check
+with `pct list` that they are free, and use the ids you pick in
+`CTID` and `DB_CTID` in `oci.conf`. A wrong `DB_CTID` makes every
+update snapshot some other container instead of the database.
 
 ```sh
 pveam update
@@ -52,7 +55,7 @@ pct create 212 local:vztmpl/debian-13-standard_13.1-2_amd64.tar.zst \
   --hostname fidma-db --cores 1 --memory 512 --swap 512 \
   --rootfs local-lvm:4 \
   --net0 name=eth0,bridge=vmbr0,ip=dhcp,hwaddr=BC:24:11:F1:D0:02 \
-  --unprivileged 1 --onboot 1 --startup order=1
+  --unprivileged 1 --features nesting=1 --onboot 1 --startup order=1
 pct start 212
 
 curl -fsSLO https://raw.githubusercontent.com/clbi/Fidma/main/deploy/proxmox/fidma-db-setup.sh
@@ -64,6 +67,9 @@ The script installs Postgres and unattended security upgrades, creates
 role and database `fidma`, lets only the given address connect, and
 prints `FIDMA_DATABASE_URL`. Keep that line for step 3. Running it again
 is safe; `--new-password` gives the role a new password.
+
+Debian 13 needs `nesting=1` in an unprivileged container, or systemd
+starts degraded.
 
 `rootfs` must be on storage that supports snapshots (`local-lvm` or ZFS),
 because every update snapshots this container first.
