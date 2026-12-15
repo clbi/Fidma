@@ -22,6 +22,7 @@ import {
   type NodeId,
   type SceneNode,
 } from '../schema.ts'
+import { constrainChildren, hasConstrainedChildren, type Size } from './constraints.ts'
 import { isAutoLayout, relayout } from './layout.ts'
 
 /**
@@ -221,8 +222,39 @@ function expand(
 export function expandInstance(source: ComponentSource, instance: InstanceNode): Expansion {
   const out: Expansion = { root: instance, nodes: [], components: new Set() }
   out.root = expand(source, instance, instance.id, (p) => overrideAt(instance.overrides, p), out, [])
+  constrainExpansion(source, instance, out)
   layoutExpansion(out)
   return out
+}
+
+/**
+ * Children of a resized instance follow their constraints (S-04): the main
+ * component's size is where they were placed.
+ */
+function constrainExpansion(source: ComponentSource, instance: InstanceNode, out: Expansion): void {
+  const main = mainComponent(source, instance)
+  if (!main) return
+  const children = new Map<NodeId, number[]>()
+  out.nodes.forEach((n, i) => {
+    const list = children.get(n.parentId!)
+    if (list) list.push(i)
+    else children.set(n.parentId!, [i])
+  })
+  const visit = (parent: SceneNode, from: Size) => {
+    const kids = (children.get(parent.id) ?? []).map((i) => out.nodes[i])
+    const patches = constrainChildren(parent, kids, from)
+    for (const i of children.get(parent.id) ?? []) {
+      const before = out.nodes[i]
+      const patch = patches.get(before.id)
+      if (!patch) continue
+      const after = { ...before, ...patch } as SceneNode
+      out.nodes[i] = after
+      if (hasConstrainedChildren(after) && (after.width !== before.width || after.height !== before.height)) {
+        visit(after, { width: before.width, height: before.height })
+      }
+    }
+  }
+  visit(out.root, { width: main.width, height: main.height })
 }
 
 /**
