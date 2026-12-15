@@ -37,7 +37,7 @@ yourself.
 
 - Opening or saving Figma's `.fig` files. Import from SVG and images only.
 - Multiple organizations (tenants) in one installation. One install serves
-  one organization, as in ProWiki.
+  one organization, as in ProWiki (decided 2026-12-15).
 - Third-party plugin runtime inside the editor (MCP covers automation first).
 - Native desktop or mobile apps. Viewing and commenting must work on a tablet.
 - A pixel-perfect copy of Figma's look; Fidma has its own UI and naming.
@@ -148,8 +148,5 @@ The detailed backlog, with the parallel work tracks, is in
 ## 13. Open questions
 
 1. Name and visual identity: keep "Fidma"?
-2. Single organization per install (like ProWiki), or a hosted multi-tenant
-   SaaS? The plan assumes single organization first; multi-tenancy would
-   change the data model in F-03 and should be decided before it.
-3. Is Canvas 2D good enough, or should WebGL come in M2 already?
-4. UI language: English only, as in ProWiki?
+2. Is Canvas 2D good enough, or should WebGL come in M2 already?
+3. UI language: English only, as in ProWiki?
