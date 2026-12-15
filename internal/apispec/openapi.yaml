@@ -282,6 +282,51 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "409": { $ref: "#/components/responses/Conflict" }
 
+  /admin/settings:
+    get:
+      tags: [admin]
+      operationId: getSettings
+      summary: Installation settings that admins can change in the app (admins)
+      description: >-
+        Lists every setting with its saved value. A setting whose environment
+        variable is set is locked: the environment wins and the app cannot
+        change it. Secret values (passwords, keys) are never returned, only
+        whether one is set.
+      x-fidma-ticket: F-11
+      x-fidma-planned: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Settings" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    put:
+      tags: [admin]
+      operationId: updateSettings
+      summary: Change settings; they take effect at once (admins)
+      description: >-
+        Keys left out keep their value. An empty string removes the saved
+        value, so the default applies. The whole result is validated as if it
+        came from the environment before anything is saved.
+      x-fidma-ticket: F-11
+      x-fidma-planned: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SettingsUpdate" }
+      responses:
+        "200":
+          description: Saved and in effect
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Settings" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
   /teams:
     get:
       tags: [teams]
@@ -1737,6 +1782,64 @@ components:
             weight: { type: integer }
             style: { type: string, enum: [normal, italic] }
 
+    Settings:
+      type: object
+      required: [secretsEnabled, sections, providerFields, values]
+      properties:
+        secretsEnabled:
+          type: boolean
+          description: FIDMA_SECRET_KEY is set, so passwords and keys can be saved
+        sections:
+          type: array
+          items: { $ref: "#/components/schemas/SettingsSection" }
+        providerFields:
+          type: array
+          description: >-
+            Fields of each identity provider listed in FIDMA_OIDC_PROVIDERS;
+            the key of a field is FIDMA_OIDC_<ID>_<key>, with the id in upper case.
+          items: { $ref: "#/components/schemas/SettingField" }
+        values:
+          type: object
+          description: Current values by environment variable name
+          additionalProperties: { $ref: "#/components/schemas/SettingValue" }
+    SettingsSection:
+      type: object
+      required: [id, title, fields]
+      properties:
+        id: { type: string }
+        title: { type: string }
+        description: { type: string }
+        fields:
+          type: array
+          items: { $ref: "#/components/schemas/SettingField" }
+    SettingField:
+      type: object
+      required: [key, label, kind, secret]
+      properties:
+        key: { type: string, description: The environment variable, such as FIDMA_SMTP_HOST }
+        label: { type: string }
+        help: { type: string }
+        kind: { type: string, enum: [text, number, bool, select, list] }
+        options:
+          type: array
+          items: { type: string }
+        default: { type: string, description: Used when nothing is set }
+        secret: { type: boolean }
+    SettingValue:
+      type: object
+      required: [value, set, locked]
+      properties:
+        value: { type: string, description: Empty for secrets }
+        set: { type: boolean, description: A value is saved or comes from the environment }
+        locked: { type: boolean, description: The environment variable is set; the app cannot change it }
+    SettingsUpdate:
+      type: object
+      required: [values]
+      properties:
+        values:
+          type: object
+          description: New values by environment variable name; an empty string removes one
+          additionalProperties: { type: string }
     BackupStatus:
       type: object
       required: [enabled, target, hourUtc, keep, next, backups]

@@ -215,6 +215,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Installation settings that admins can change in the app (admins)
+         * @description Lists every setting with its saved value. A setting whose environment variable is set is locked: the environment wins and the app cannot change it. Secret values (passwords, keys) are never returned, only whether one is set.
+         */
+        get: operations["getSettings"];
+        /**
+         * Change settings; they take effect at once (admins)
+         * @description Keys left out keep their value. An empty string removes the saved value, so the default applies. The whole result is validated as if it came from the environment before anything is saved.
+         */
+        put: operations["updateSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/teams": {
         parameters: {
             query?: never;
@@ -1267,6 +1291,49 @@ export interface components {
             /** @enum {string} */
             style: "normal" | "italic";
         };
+        Settings: {
+            /** @description FIDMA_SECRET_KEY is set, so passwords and keys can be saved */
+            secretsEnabled: boolean;
+            sections: components["schemas"]["SettingsSection"][];
+            /** @description Fields of each identity provider listed in FIDMA_OIDC_PROVIDERS; the key of a field is FIDMA_OIDC_<ID>_<key>, with the id in upper case. */
+            providerFields: components["schemas"]["SettingField"][];
+            /** @description Current values by environment variable name */
+            values: {
+                [key: string]: components["schemas"]["SettingValue"];
+            };
+        };
+        SettingsSection: {
+            id: string;
+            title: string;
+            description?: string;
+            fields: components["schemas"]["SettingField"][];
+        };
+        SettingField: {
+            /** @description The environment variable */
+            key: string;
+            label: string;
+            help?: string;
+            /** @enum {string} */
+            kind: "text" | "number" | "bool" | "select" | "list";
+            options?: string[];
+            /** @description Used when nothing is set */
+            default?: string;
+            secret: boolean;
+        };
+        SettingValue: {
+            /** @description Empty for secrets */
+            value: string;
+            /** @description A value is saved or comes from the environment */
+            set: boolean;
+            /** @description The environment variable is set; the app cannot change it */
+            locked: boolean;
+        };
+        SettingsUpdate: {
+            /** @description New values by environment variable name; an empty string removes one */
+            values: {
+                [key: string]: string;
+            };
+        };
         BackupStatus: {
             /** @description A backup target is set up (FIDMA_BACKUP_TARGET) */
             enabled: boolean;
@@ -2046,6 +2113,55 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             409: components["responses"]["Conflict"];
+        };
+    };
+    getSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Settings"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    updateSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettingsUpdate"];
+            };
+        };
+        responses: {
+            /** @description Saved and in effect */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Settings"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
         };
     };
     listTeams: {
