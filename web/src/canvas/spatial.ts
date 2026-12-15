@@ -12,6 +12,7 @@
  */
 import RBush from 'rbush'
 import type { NodeId, SceneNode, Vec2 } from '../doc/schema'
+import { distanceToPolylines, flattenShape, nodeShape, pointInPolygons, vectorStrokeShape } from './geometry'
 import { applyToPoint, boxCorners, expandRect, invert, rectContains, type Rect } from './math'
 import type { Scene, SceneChange } from './scene'
 
@@ -229,6 +230,16 @@ export class SpatialIndex {
       }
       case 'ellipse':
         return pointInEllipse(local, w, h, node.arcStart, node.arcEnd, node.innerRadius, stroke + tol)
+      case 'polygon':
+      case 'star':
+      case 'vector': {
+        const outline = outlineOf(node)
+        if (outline.closed && pointInPolygons(outline.fill, local, outline.fillRule)) return true
+        const reach = Math.max(stroke, tol)
+        if (reach <= 0 && outline.closed) return false
+        // Open paths can always be grabbed within a few units, like lines.
+        return distanceToPolylines(outline.stroke, local, outline.closed) <= Math.max(reach, outline.closed ? 0 : 1)
+      }
       default: {
         const radius = 'cornerRadius' in node ? node.cornerRadius : 0
         return pointInRoundedBox(local, w, h, radius, stroke + tol)
@@ -258,6 +269,28 @@ export class SpatialIndex {
     }
     return true
   }
+}
+
+interface Outline {
+  fill: { x: number; y: number }[][]
+  stroke: { x: number; y: number }[][]
+  fillRule: 'nonzero' | 'evenodd'
+  closed: boolean
+}
+
+/** Flattened outlines by node object; nodes are immutable, so edits make new keys. */
+const outlines = new WeakMap<SceneNode, Outline>()
+
+function outlineOf(node: SceneNode): Outline {
+  let o = outlines.get(node)
+  if (!o) {
+    const shape = nodeShape(node)
+    const fill = shape ? flattenShape(shape, 0.5) : []
+    const stroke = node.type === 'vector' ? flattenShape(vectorStrokeShape(node.vectorNetwork), 0.5) : fill
+    o = { fill, stroke, fillRule: shape?.fillRule ?? 'nonzero', closed: shape?.closed ?? false }
+    outlines.set(node, o)
+  }
+  return o
 }
 
 /** Point in the box (0,0)-(w,h) with corner radii, grown by `grow` on every side. */
