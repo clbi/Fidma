@@ -37,11 +37,12 @@ describe('Canvas2DRenderer', () => {
     expect(ops).toContain('fillRect')
     expect(canvas.calls.find((c) => c.op === 'setTransform' && (c.args[0] as number) === 2)).toBeTruthy()
     const shapes = canvas.calls.filter((c) => c.op === 'rect' || c.op === 'ellipse').map((c) => c.op)
-    expect(shapes).toEqual(['rect', 'ellipse'])
+    expect([...new Set(shapes)]).toEqual(['rect', 'ellipse'])
     const fill = canvas.calls.find((c) => c.op === 'fill')!
     expect(fill.style!.fillStyle).toBe('rgba(255, 0, 0, 1)')
     const stroke = canvas.calls.find((c) => c.op === 'stroke')!
-    expect(stroke.style!.lineWidth).toBe(2)
+    // Default alignment is inside: double width, clipped to the shape.
+    expect(stroke.style!.lineWidth).toBe(4)
   })
 
   it('skips hidden nodes and culled nodes, and clips frames', () => {
