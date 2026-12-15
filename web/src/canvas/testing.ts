@@ -1,0 +1,114 @@
+/**
+ * Test helpers for the canvas engine: a recording 2D context that needs no
+ * real canvas (jsdom has none), and small builders for documents.
+ */
+import { createNode, type FidmaNode, type NewNode, type NodeId, type NodeType } from '../doc/schema'
+import type { CanvasTarget, Context2D } from './canvas2d'
+
+export interface DrawCall {
+  op: string
+  args: unknown[]
+  /** Style state at the time of a fill or stroke. */
+  style?: { fillStyle?: unknown; strokeStyle?: unknown; globalAlpha: number; lineWidth?: number; composite?: string }
+}
+
+/** A canvas whose context records every call instead of drawing. */
+export function recordingCanvas(width = 300, height = 150): CanvasTarget & { calls: DrawCall[]; ctx: Context2D } {
+  const calls: DrawCall[] = []
+  const stack: Array<Record<string, unknown>> = []
+  const state: Record<string, unknown> = {
+    fillStyle: '#000',
+    strokeStyle: '#000',
+    lineWidth: 1,
+    lineJoin: 'miter',
+    globalAlpha: 1,
+    globalCompositeOperation: 'source-over',
+  }
+  const record = (op: string) => (...args: unknown[]) => {
+    const call: DrawCall = { op, args }
+    if (op === 'fill' || op === 'stroke' || op === 'fillRect') {
+      call.style = {
+        fillStyle: state.fillStyle,
+        strokeStyle: state.strokeStyle,
+        globalAlpha: state.globalAlpha as number,
+        lineWidth: state.lineWidth as number,
+        composite: state.globalCompositeOperation as string,
+      }
+    }
+    calls.push(call)
+  }
+  const methods = [
+    'setTransform', 'transform', 'clearRect', 'fillRect', 'beginPath', 'closePath', 'moveTo', 'lineTo',
+    'arcTo', 'arc', 'ellipse', 'rect', 'fill', 'stroke', 'clip',
+  ]
+  const ctx: Record<string, unknown> = {}
+  for (const m of methods) ctx[m] = record(m)
+  ctx.save = () => {
+    stack.push({ ...state })
+    calls.push({ op: 'save', args: [] })
+  }
+  ctx.restore = () => {
+    Object.assign(state, stack.pop())
+    calls.push({ op: 'restore', args: [] })
+  }
+  for (const key of Object.keys(state)) {
+    Object.defineProperty(ctx, key, { get: () => state[key], set: (v) => {
+        state[key] = v
+      }, enumerable: true })
+  }
+  const canvas = {
+    width,
+    height,
+    calls,
+    ctx: ctx as unknown as Context2D,
+    getContext: () => ctx as unknown as Context2D,
+  }
+  return canvas
+}
+
+let counter = 0
+
+/** A node with a readable, unique id unless one is given. */
+export function node<T extends NodeType>(
+  type: T,
+  init: Partial<NewNode<T>> & { parentId: NodeId | null },
+): FidmaNode {
+  const id = init.id ?? `${type}${++counter}`
+  const index = init.index ?? `a${String(counter).padStart(6, '0')}`
+  return createNode(type, { ...init, id, index } as NewNode<T>)
+}
+
+/** A page plus `count` rectangles scattered on a grid, for benchmarks. */
+export function gridDocument(count: number, opts: { rotate?: boolean; frames?: number } = {}): {
+  nodes: FidmaNode[]
+  pageId: NodeId
+} {
+  const pageId = 'page'
+  const nodes: FidmaNode[] = [createNode('page', { id: pageId, parentId: null, index: 'a0' })]
+  const frames = opts.frames ?? 0
+  const frameIds: NodeId[] = []
+  for (let f = 0; f < frames; f++) {
+    const id = `frame${f}`
+    frameIds.push(id)
+    nodes.push(createNode('frame', { id, parentId: pageId, index: `a${String(f).padStart(6, '0')}`, x: f * 2000, y: -2000, width: 1800, height: 1800 }))
+  }
+  const cols = Math.ceil(Math.sqrt(count))
+  for (let i = 0; i < count; i++) {
+    const parent = frames > 0 ? frameIds[i % frames] : pageId
+    const col = i % cols
+    const row = Math.floor(i / cols)
+    nodes.push(
+      createNode(i % 2 === 0 ? 'rectangle' : 'ellipse', {
+        id: `n${i}`,
+        parentId: parent,
+        index: `b${String(i).padStart(6, '0')}`,
+        x: col * 60,
+        y: row * 60,
+        width: 40,
+        height: 30,
+        rotation: opts.rotate ? (i * 7) % 360 : 0,
+      }),
+    )
+  }
+  return { nodes, pageId }
+}
