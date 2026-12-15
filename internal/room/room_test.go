@@ -392,3 +392,26 @@ func TestAccessIsRechecked(t *testing.T) {
 		t.Fatal("connection still open after access was removed")
 	}
 }
+
+type closingStore struct {
+	*MemoryStore
+	closed chan string
+}
+
+func (s closingStore) RoomClosed(fileID string) { s.closed <- fileID }
+
+func TestHubTellsStoreWhenRoomCloses(t *testing.T) {
+	store := closingStore{NewMemoryStore(), make(chan string, 1)}
+	s := newServer(t, store, nil)
+	a, _ := s.join(t, 1, 0)
+	a.expect(MsgSynced)
+	_ = a.ws.Close(websocket.StatusNormalClosure, "")
+	select {
+	case id := <-store.closed:
+		if id != fileID {
+			t.Fatalf("closed %s", id)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("RoomClosed not called")
+	}
+}

@@ -16,6 +16,7 @@ import (
 	"github.com/clbi/fidma/internal/auth"
 	"github.com/clbi/fidma/internal/backup"
 	"github.com/clbi/fidma/internal/config"
+	"github.com/clbi/fidma/internal/versions"
 	"github.com/clbi/fidma/internal/workspace"
 )
 
@@ -69,6 +70,7 @@ func fullServer() *Server {
 	stores, _ := assets.NewStores("db", nil)
 	assets.New(nil, slog.New(slog.DiscardHandler), stores, assets.Limits{}).Register(s)
 	(&backup.Service{}).Register(s)
+	versions.New(nil, nil).Register(s)
 	return s
 }
 

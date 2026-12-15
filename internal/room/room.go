@@ -201,12 +201,22 @@ func (h *Hub) acquire(fileID string) *room {
 	return r
 }
 
+// RoomCloser is implemented by a Store that wants to know when the last
+// connection to a file's room closes (to save a checkpoint, D-07).
+type RoomCloser interface {
+	RoomClosed(fileID string)
+}
+
 func (h *Hub) release(r *room) {
 	h.mu.Lock()
-	defer h.mu.Unlock()
 	r.refs--
-	if r.refs == 0 && h.rooms[r.fileID] == r {
+	closed := r.refs == 0 && h.rooms[r.fileID] == r
+	if closed {
 		delete(h.rooms, r.fileID)
+	}
+	h.mu.Unlock()
+	if c, ok := h.Store.(RoomCloser); ok && closed {
+		c.RoomClosed(r.fileID)
 	}
 }
 

@@ -864,7 +864,6 @@ paths:
         the difference into the live document as an ordinary edit, after
         saving a named version of the current state.
       x-fidma-ticket: D-07
-      x-fidma-planned: true
       parameters:
         - $ref: "#/components/parameters/Limit"
       responses:
@@ -881,7 +880,6 @@ paths:
       operationId: createFileVersion
       summary: Save the file's current stored state as a named version (editors)
       x-fidma-ticket: D-07
-      x-fidma-planned: true
       requestBody:
         required: true
         content:
@@ -905,7 +903,6 @@ paths:
       operationId: renameFileVersion
       summary: Name a version (editors); naming a checkpoint makes it a named version
       x-fidma-ticket: D-07
-      x-fidma-planned: true
       requestBody:
         required: true
         content:
@@ -925,7 +922,6 @@ paths:
       operationId: deleteFileVersion
       summary: Delete a named version (editors); checkpoints expire on their own
       x-fidma-ticket: D-07
-      x-fidma-planned: true
       responses:
         "204": { description: Deleted }
         "403": { $ref: "#/components/responses/Forbidden" }
@@ -946,7 +942,6 @@ paths:
         web/src/doc/versions.ts). Versions never change, so the response is
         cacheable.
       x-fidma-ticket: D-07
-      x-fidma-planned: true
       responses:
         "200":
           description: The bundle

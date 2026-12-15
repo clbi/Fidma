@@ -111,6 +111,17 @@ compaction snapshot and the updates after it in one repeatable-read
 transaction. `files.edited_at` is moved forward at most once a minute while
 a file is edited.
 
+## Versions (D-07)
+
+The store also saves checkpoints in `file_snapshots`: after 30 minutes of
+editing since the last one, and when the last connection to a room closes
+if the file changed since. A checkpoint, like a named version saved through
+the API, is a version bundle: the latest compaction snapshot and the
+updates after it, each as a 4-byte big endian length and the bytes, so the
+server never has to merge Yjs. Compaction does not touch checkpoints or
+named versions. Checkpoints are pruned to all of the last day, the newest
+of each day for 30 days, and none older.
+
 ## Limits and scaling
 
 Rooms live in one server process; running more than one needs sticky
