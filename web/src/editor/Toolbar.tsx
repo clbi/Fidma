@@ -1,10 +1,25 @@
 import { Link } from '@tanstack/react-router'
+import type { RoomState } from '../doc/room.ts'
 import { useEditor } from './hooks.ts'
 import { formatCombo } from './shortcuts.ts'
 import { useEditorState } from './store.ts'
 import { tools } from './toolbar.ts'
 
-export function Toolbar({ fileName }: { fileName: string }) {
+/** What the sync badge says about the file's room. */
+function syncLabel(sync: RoomState): string {
+  if (sync.readOnly) return 'View only'
+  switch (sync.status) {
+    case 'synced':
+      return sync.pending > 0 ? 'Saving…' : 'Saved'
+    case 'offline':
+    case 'closed':
+      return sync.pending > 0 ? 'Offline, changes kept' : 'Offline'
+    default:
+      return 'Connecting…'
+  }
+}
+
+export function Toolbar({ fileName, sync = null }: { fileName: string; sync?: RoomState | null }) {
   const { store, actions } = useEditor()
   const active = useEditorState(store, (s) => s.tool)
   return (
@@ -37,7 +52,13 @@ export function Toolbar({ fileName }: { fileName: string }) {
         </button>
       </div>
       <div className="flex-1 truncate text-center text-sm text-slate-300">{fileName}</div>
-      <div className="w-24" />
+      <div className="flex w-24 justify-end">
+        {sync && (
+          <span role="status" aria-label="Sync status" className="truncate rounded px-2 py-0.5 text-xs text-slate-400">
+            {syncLabel(sync)}
+          </span>
+        )}
+      </div>
     </header>
   )
 }

@@ -27,6 +27,7 @@ import { moveNodes, topLevel } from './transform.ts'
 import { alignNodes, distributeNodes, setPlacement } from './properties.ts'
 import { FileUndo } from '../doc/undo.ts'
 import { moveLayers, toggleFlag } from './layers.ts'
+import { bindClipboard } from './clipboard-binding.ts'
 
 /** Longest gap between the presses of a double click. */
 const DOUBLE_CLICK_MS = 400
@@ -34,9 +35,14 @@ const DOUBLE_CLICK_MS = 400
 export interface EditorCanvasProps {
   file: FileDoc
   selection: Selection
+  /** Id of the open file, for copy and paste between files. */
+  fileId?: string
   /** Where images are stored and loaded from (E-07). */
   assets?: AssetStore
 }
+
+/** Shortcuts that still work in a view-only file. */
+const VIEW_SHORTCUTS = new Set(['selection.all', 'selection.escape'])
 
 /** Live objects of the open canvas, shared with the keyboard shortcuts. */
 interface Live {
@@ -51,7 +57,7 @@ interface Live {
  * The canvas of the open file: renders the first page, and routes pointer
  * input to the active tool. Pen, text and comment tools come later.
  */
-export function EditorCanvas({ file, selection, assets }: EditorCanvasProps) {
+export function EditorCanvas({ file, selection, fileId, assets }: EditorCanvasProps) {
   const { store, shortcuts, actions } = useEditor()
 
   const mount = useCallback(
@@ -145,6 +151,17 @@ export function EditorCanvas({ file, selection, assets }: EditorCanvasProps) {
         })
       }
       const texts = textEditor
+      const readOnly = () => store.get().readOnly
+      // Copy, cut and paste through the system clipboard (D-06).
+      const clipboard = bindClipboard(document, {
+        file,
+        fileId: fileId ?? null,
+        selection,
+        pageId: () => engine.pageId,
+        visible: () => engine.viewport.visibleRect,
+        readOnly,
+        busy: () => texts?.editing != null || vectors.editing != null,
+      })
       const select = new SelectTool(ctx)
       const canvasTools: Partial<Record<ToolId, CanvasTool>> = {
         move: select,
@@ -237,7 +254,19 @@ export function EditorCanvas({ file, selection, assets }: EditorCanvasProps) {
             if (ids.length > 0) selection.set(ids)
           },
         },
-      ].map((sc) => shortcuts.register(sc))
+        {
+          id: 'edit.paste-in-place',
+          keys: 'Mod+Shift+V',
+          description: 'Paste in place',
+          run: () => {
+            clipboard.pasteInPlace()
+          },
+        },
+      ].map((sc: Shortcut) =>
+        shortcuts.register(
+          VIEW_SHORTCUTS.has(sc.id) ? sc : { ...sc, when: () => !readOnly() && (sc.when?.() ?? true) },
+        ),
+      )
       const detachActions = actions.attach({ addFramePreset: (preset) => {
         const page = engine.pageId
         const bounds = engine.pageBounds(page)
@@ -299,6 +328,8 @@ export function EditorCanvas({ file, selection, assets }: EditorCanvasProps) {
       const onPaste = (e: ClipboardEvent) => {
         const target = e.target as HTMLElement | null
         if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return
+        // Layers on the clipboard were pasted already (clipboard-binding.ts).
+        if (e.defaultPrevented || readOnly()) return
         const files = [...(e.clipboardData?.files ?? [])].filter(isImageFile)
         if (files.length === 0) return
         e.preventDefault()
@@ -311,7 +342,7 @@ export function EditorCanvas({ file, selection, assets }: EditorCanvasProps) {
         if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'
       }
       const onDrop = (e: DragEvent) => {
-        if (!hasFiles(e)) return
+        if (!hasFiles(e) || readOnly()) return
         e.preventDefault()
         const r = host.getBoundingClientRect()
         const at = engine.viewport.screenToWorld({ x: e.clientX - r.left, y: e.clientY - r.top })
@@ -325,11 +356,12 @@ export function EditorCanvas({ file, selection, assets }: EditorCanvasProps) {
         keys: 'Mod+Shift+K',
         description: 'Place an image',
         run: pickAndPlace,
+        when: () => !readOnly(),
       })
 
       const updateCursor = () => {
         const name = store.get().tool
-        host.style.cursor = panning || name === 'hand' ? 'grab' : name === 'move' ? cursorFor(select.activeHandle, scene, selection.list) : 'crosshair'
+        host.style.cursor = panning || name === 'hand' || readOnly() ? 'grab' : name === 'move' ? cursorFor(select.activeHandle, scene, selection.list) : 'crosshair'
       }
 
       const mac = isMac()
@@ -378,7 +410,8 @@ export function EditorCanvas({ file, selection, assets }: EditorCanvasProps) {
             return
           }
         }
-        if (store.get().tool === 'hand') {
+        // A view-only file can be panned but not changed.
+        if (store.get().tool === 'hand' || readOnly()) {
           handDrag = { x: e.clientX, y: e.clientY }
           return
         }
@@ -468,6 +501,7 @@ export function EditorCanvas({ file, selection, assets }: EditorCanvasProps) {
 
       return () => {
         removeShortcuts.forEach((remove) => remove())
+        clipboard.dispose()
         removeImageShortcut()
         window.removeEventListener('paste', onPaste)
         host.removeEventListener('dragover', onDragOver)
@@ -490,7 +524,7 @@ export function EditorCanvas({ file, selection, assets }: EditorCanvasProps) {
         overlay.remove()
       }
     },
-    [file, selection, store, shortcuts, actions, assets],
+    [file, selection, fileId, store, shortcuts, actions, assets],
   )
 
 
