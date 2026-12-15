@@ -348,8 +348,8 @@ func TestHandlerRefusals(t *testing.T) {
 	})
 	httpURL := "http" + strings.TrimPrefix(s.url, "ws")
 	for path, want := range map[string]int{
-		"not-a-uuid": http.StatusNotFound,
-		fileID:       http.StatusForbidden,
+		"not-a-uuid":                           http.StatusNotFound,
+		fileID:                                 http.StatusForbidden,
 		"00000000-0000-0000-0000-000000000001": http.StatusNotFound,
 	} {
 		res, err := http.Get(httpURL + path)
