@@ -4,13 +4,15 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"sync/atomic"
 	"time"
 
+	"github.com/clbi/fidma/internal/apispec"
 	"github.com/clbi/fidma/internal/buildinfo"
+	"github.com/clbi/fidma/internal/httpx"
 )
 
 // Deps are what the server needs from the rest of the binary.
@@ -33,6 +35,8 @@ type Deps struct {
 type Server struct {
 	deps     Deps
 	mux      *http.ServeMux
+	api      *http.ServeMux
+	routes   []string
 	handler  http.Handler
 	draining atomic.Bool
 }
@@ -45,20 +49,60 @@ func New(deps Deps) *Server {
 	if deps.Frontend == nil {
 		deps.Frontend = http.NotFoundHandler()
 	}
-	s := &Server{deps: deps, mux: http.NewServeMux()}
+	s := &Server{deps: deps, mux: http.NewServeMux(), api: http.NewServeMux()}
 	s.mux.HandleFunc("GET /healthz", s.healthz)
 	s.mux.HandleFunc("GET /readyz", s.readyz)
-	// The API arrives with F-05; until then unknown API paths are JSON 404s
-	// rather than the frontend's index.html.
-	s.mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not_found"})
-	})
+	s.mux.Handle("/api/", http.HandlerFunc(s.serveAPI))
 	if deps.Rooms != nil {
 		s.mux.Handle("GET /rooms/{fileId}", deps.Rooms)
 	}
 	s.mux.Handle("/", deps.Frontend)
-	s.handler = recoverer(deps.Log, accessLog(deps.Log, securityHeaders(s.mux)))
+
+	// API routes, as described in internal/apispec/openapi.yaml.
+	s.HandleAPI("GET /api/v1/meta", s.getMeta)
+	s.HandleAPI("GET /api/v1/openapi.yaml", s.getOpenAPI)
+
+	s.handler = httpx.RequestIDs(recoverer(deps.Log, accessLog(deps.Log, securityHeaders(s.mux))))
 	return s
+}
+
+// HandleAPI registers an API route on the server, for example
+// "GET /api/v1/teams". Packages that own a part of the API add their
+// routes through it.
+func (s *Server) HandleAPI(pattern string, h http.HandlerFunc) {
+	s.api.HandleFunc(pattern, h)
+	s.routes = append(s.routes, pattern)
+}
+
+// serveAPI dispatches /api/ requests and turns the mux's plain-text 404 and
+// 405 answers into the API's JSON error body.
+func (s *Server) serveAPI(w http.ResponseWriter, r *http.Request) {
+	h, pattern := s.api.Handler(r)
+	if pattern != "" {
+		h.ServeHTTP(w, r)
+		return
+	}
+	probe := httptest.NewRecorder()
+	h.ServeHTTP(probe, r)
+	if probe.Code == http.StatusMethodNotAllowed {
+		w.Header().Set("Allow", probe.Header().Get("Allow"))
+		httpx.WriteError(w, r, http.StatusMethodNotAllowed, httpx.CodeMethodNotAllowed, "method not allowed")
+		return
+	}
+	httpx.WriteError(w, r, http.StatusNotFound, httpx.CodeNotFound, "no such endpoint")
+}
+
+func (s *Server) getMeta(w http.ResponseWriter, r *http.Request) {
+	b := buildinfo.Get()
+	httpx.WriteJSON(w, http.StatusOK, map[string]string{
+		"name": "Fidma", "version": b.Version, "commit": b.Commit, "buildTime": b.BuildTime,
+	})
+}
+
+func (s *Server) getOpenAPI(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/yaml")
+	w.Header().Set("Cache-Control", "no-cache")
+	_, _ = w.Write(apispec.OpenAPI)
 }
 
 // ServeHTTP implements http.Handler.
@@ -91,9 +135,4 @@ func (s *Server) readyz(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ready"})
 }
 
-func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
-}
+func writeJSON(w http.ResponseWriter, status int, v any) { httpx.WriteJSON(w, status, v) }

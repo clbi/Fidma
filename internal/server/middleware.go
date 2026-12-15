@@ -4,7 +4,10 @@ import (
 	"log/slog"
 	"net/http"
 	"runtime/debug"
+	"strings"
 	"time"
+
+	"github.com/clbi/fidma/internal/httpx"
 )
 
 // securityHeaders sets headers every response should carry.
@@ -65,6 +68,7 @@ func accessLog(log *slog.Logger, next http.Handler) http.Handler {
 			"status", rec.status,
 			"bytes", rec.bytes,
 			"duration_ms", time.Since(start).Milliseconds(),
+			"request_id", httpx.RequestID(r.Context()),
 		)
 	})
 }
@@ -77,8 +81,13 @@ func recoverer(log *slog.Logger, next http.Handler) http.Handler {
 				if v == http.ErrAbortHandler {
 					panic(v)
 				}
-				log.Error("panic in handler", "panic", v, "path", r.URL.Path, "stack", string(debug.Stack()))
-				http.Error(w, "internal server error", http.StatusInternalServerError)
+				log.Error("panic in handler", "panic", v, "path", r.URL.Path,
+					"request_id", httpx.RequestID(r.Context()), "stack", string(debug.Stack()))
+				if strings.HasPrefix(r.URL.Path, "/api/") {
+					httpx.WriteInternal(w, r)
+				} else {
+					http.Error(w, "internal server error", http.StatusInternalServerError)
+				}
 			}
 		}()
 		next.ServeHTTP(w, r)
