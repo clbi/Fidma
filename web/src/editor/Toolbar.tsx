@@ -1,4 +1,7 @@
 import { Link, useRouter } from '@tanstack/react-router'
+import { useState } from 'react'
+import { useFileInfo } from '../files/api.ts'
+import { ShareDialog } from '../sharing/ShareDialog.tsx'
 import { NotificationBell } from '../notifications/NotificationBell.tsx'
 import type { RoomState } from '../doc/room.ts'
 import { Avatars } from './Avatars.tsx'
@@ -37,6 +40,10 @@ export function Toolbar({
   const { store, actions } = useEditor()
   const router = useRouter()
   const active = useEditorState(store, (s) => s.tool)
+  // Files on the server (those with a room) have a name, a role and members.
+  const info = useFileInfo(fileId ?? '', Boolean(fileId && sync))
+  const file = sync ? info.data : undefined
+  const [sharing, setSharing] = useState(false)
   return (
     <header className="flex h-11 shrink-0 items-center gap-3 border-b border-slate-800 bg-slate-900 px-2 text-slate-100">
       <Link to="/" className="rounded px-2 py-1 text-sm font-semibold hover:bg-slate-800">
@@ -66,7 +73,7 @@ export function Toolbar({
           Image
         </button>
       </div>
-      <div className="flex-1 truncate text-center text-sm text-slate-300">{fileName}</div>
+      <div className="flex-1 truncate text-center text-sm text-slate-300">{file?.name ?? fileName}</div>
       <div className="flex min-w-24 items-center justify-end gap-2">
         {sync && (
           <span role="status" aria-label="Sync status" className="truncate rounded px-2 py-0.5 text-xs text-slate-400">
@@ -75,6 +82,16 @@ export function Toolbar({
         )}
         {presence && <Avatars presence={presence} />}
         {sync && <NotificationBell tone="dark" navigate={(link) => router.history.push(link)} />}
+        {file && (
+          <button
+            type="button"
+            title="Share this file"
+            onClick={() => setSharing(true)}
+            className="rounded border border-slate-600 px-2 py-1 text-xs font-medium text-slate-100 hover:bg-slate-800"
+          >
+            Share
+          </button>
+        )}
         {fileId && (
           <Link
             to="/present/$fileId"
@@ -86,6 +103,7 @@ export function Toolbar({
           </Link>
         )}
       </div>
+      {sharing && file && <ShareDialog target={{ kind: 'files', id: file.id, name: file.name, role: file.role }} onClose={() => setSharing(false)} />}
     </header>
   )
 }

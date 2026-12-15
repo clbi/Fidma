@@ -80,7 +80,7 @@ function PersonRow({ user, manage }: { user: Schemas['User']; manage: boolean })
 }
 
 /** A one-time setup link with a copy button. */
-function SetupLink({ invitation, what }: { invitation: Schemas['Invitation']; what: string }) {
+export function SetupLink({ invitation, what }: { invitation: Schemas['Invitation']; what: string }) {
   const [copied, setCopied] = useState(false)
   return (
     <div className="mt-3 rounded bg-sky-50 p-3 text-sm">

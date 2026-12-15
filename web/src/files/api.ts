@@ -28,6 +28,7 @@ export const keys = {
   project: (projectId: string) => ['projects', projectId] as const,
   projectFiles: (projectId: string) => ['projects', projectId, 'files'] as const,
   recent: ['files', 'recent'] as const,
+  file: (fileId: string) => ['files', fileId] as const,
   trash: ['trash'] as const,
 }
 
@@ -76,6 +77,16 @@ export function useProjectFiles(projectId: string) {
   return useQuery({
     queryKey: keys.projectFiles(projectId),
     queryFn: async () => throwIfError(await client.GET('/projects/{projectId}/files', { params: { path: { projectId } } })),
+  })
+}
+
+/** One file with the caller's role; only for files on the server. */
+export function useFileInfo(fileId: string, enabled = true) {
+  const client = useApi()
+  return useQuery({
+    queryKey: keys.file(fileId),
+    enabled,
+    queryFn: async () => throwIfError(await client.GET('/files/{fileId}', { params: { path: { fileId } } })),
   })
 }
 

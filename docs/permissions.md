@@ -38,3 +38,9 @@ Every change to roles and share links is written to the audit log.
   `workspace.FileRole(ctx, pool, userID, isAdmin, fileID)`: `None` refuses
   the join, `Viewer` and `Commenter` may only read, `Editor` and `Owner`
   may send updates.
+- `web/src/sharing/`: the Share dialog (`ShareDialog`), opened from the
+  editor's toolbar, a file's menu, a project's header and a team in the
+  sidebar. It lists members (inherited roles read only), adds people found
+  through `GET /users` (admins can invite a new email, which creates the
+  account and gives the role), changes and removes roles as `mayManage`
+  allows, and creates and revokes a file's share links.

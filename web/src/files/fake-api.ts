@@ -1,6 +1,10 @@
 /** An in-memory files API for tests of the file browser. */
 import { createApiClient } from '../api/client.ts'
+import type { Schemas } from '../api/client.ts'
 import type { FileInfo, Me, Project, Team } from './api.ts'
+
+type Role = Schemas['Role']
+type User = Schemas['User']
 
 const now = '2026-12-15T12:00:00Z'
 
@@ -11,6 +15,11 @@ export interface FakeApi {
   projects: Project[]
   files: FileInfo[]
   requests: string[]
+  /** Everyone in the installation. */
+  users: User[]
+  /** Direct roles, keyed by "kind/id". */
+  members: Record<string, Array<{ userId: string; role: Role }>>
+  links: Array<{ id: string; fileId: string; role: 'viewer' | 'commenter'; createdAt: string }>
 }
 
 let n = 0
@@ -38,7 +47,12 @@ export function fakeApi(opts: { signedIn?: boolean } = {}): FakeApi {
     projects: [project],
     files: [file('Home page'), file('Icons')],
     requests: [],
+    users: [],
+    members: {},
+    links: [],
   }
+  if (state.me) state.users.push(state.me, { id: id(), email: 'bob@example.com', name: 'Bob', avatarUrl: '' })
+  state.members[`teams/${team.id}`] = state.me ? [{ userId: state.me.id, role: 'owner' }] : []
   const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
   const notFound = () => json({ error: { code: 'not_found', message: 'not found', requestId: 'r' } }, 404)
   const fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
@@ -56,6 +70,51 @@ export function fakeApi(opts: { signedIn?: boolean } = {}): FakeApi {
       if (body.password !== 'secret') return json({ error: { code: 'unauthorized', message: 'Wrong email or password', requestId: 'r' } }, 401)
       state.me = { id: id(), email: body.email, name: 'Ada', avatarUrl: '', admin: false }
       return json(state.me)
+    }
+    if (path === '/users' && req.method === 'GET') {
+      const q = (url.searchParams.get('q') ?? '').toLowerCase()
+      return json(state.users.filter((u) => u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q)))
+    }
+    if (path === '/users' && req.method === 'POST') {
+      const u: User = { id: id(), email: body.email, name: body.email.split('@')[0], avatarUrl: '' }
+      state.users.push(u)
+      return json({ user: u, setupUrl: `http://fidma.test/set-password?token=${u.id}`, expiresAt: now }, 201)
+    }
+    if ((g = m(/^\/(teams|projects|files)\/([^/]+)\/members(?:\/([^/]+))?$/))) {
+      const k = `${g[1]}/${g[2]}`
+      const list = (state.members[k] ??= [])
+      const userId = g[3]
+      if (req.method === 'PUT') {
+        const u = state.users.find((x) => x.id === userId)
+        if (!u) return notFound()
+        const e = list.find((x) => x.userId === userId)
+        if (e) e.role = body.role
+        else list.push({ userId: userId!, role: body.role })
+        return json({ user: u, role: body.role, inherited: false })
+      }
+      if (req.method === 'DELETE') {
+        state.members[k] = list.filter((x) => x.userId !== userId)
+        return new Response(null, { status: 204 })
+      }
+      // Files inherit from their project's team, as far as tests need.
+      const inherited = g[1] !== 'teams' ? (state.members[`teams/${state.teams[0].id}`] ?? []) : []
+      const out = [
+        ...inherited.filter((i) => !list.some((x) => x.userId === i.userId)).map((i) => ({ ...i, inherited: true, inheritedFrom: 'teams' })),
+        ...list.map((x) => ({ ...x, inherited: false })),
+      ]
+      return json(out.map((x) => ({ user: state.users.find((u) => u.id === x.userId), role: x.role, inherited: x.inherited, ...('inheritedFrom' in x ? { inheritedFrom: x.inheritedFrom } : {}) })))
+    }
+    if ((g = m(/^\/files\/([^/]+)\/share-links$/))) {
+      if (req.method === 'POST') {
+        const l = { id: id(), fileId: g[1], role: body.role, createdAt: now }
+        state.links.push(l)
+        return json({ ...l, url: `http://fidma.test/share/tok-${l.id}` }, 201)
+      }
+      return json(state.links.filter((l) => l.fileId === g![1]))
+    }
+    if ((g = m(/^\/share-links\/([^/]+)$/))) {
+      state.links = state.links.filter((l) => l.id !== g![1])
+      return new Response(null, { status: 204 })
     }
     if (path === '/teams' && req.method === 'GET') return json(state.teams)
     if (path === '/teams' && req.method === 'POST') {

@@ -21,6 +21,7 @@ import {
 import { SignIn } from './SignIn.tsx'
 import { RunningVersion } from './RunningVersion.tsx'
 import { NotificationBell } from '../notifications/NotificationBell.tsx'
+import { ShareDialog } from '../sharing/ShareDialog.tsx'
 
 export type BrowserView = { kind: 'recent' } | { kind: 'project'; projectId: string } | { kind: 'trash' } | { kind: 'apps' } | { kind: 'people' } | { kind: 'settings' }
 
@@ -109,17 +110,28 @@ function TeamNav({ team, view }: { team: Team; view: BrowserView }) {
   const projects = useProjects(team.id)
   const { createProject } = useFileActions()
   const [adding, setAdding] = useState(false)
+  const [sharing, setSharing] = useState(false)
   const canEdit = team.role === 'editor' || team.role === 'owner'
   return (
     <section aria-label={team.name} className="mt-1">
-      <div className="flex items-center justify-between px-2">
-        <span className="truncate text-sm font-medium text-slate-900">{team.name}</span>
+      <div className="group flex items-center gap-1 px-2">
+        <span className="min-w-0 flex-1 truncate text-sm font-medium text-slate-900">{team.name}</span>
+        <button
+          type="button"
+          aria-label={`Share ${team.name}`}
+          title="Share team"
+          className="text-xs text-slate-400 hover:text-slate-900"
+          onClick={() => setSharing(true)}
+        >
+          Share
+        </button>
         {canEdit && (
           <button type="button" aria-label={`New project in ${team.name}`} title="New project" className="text-slate-500 hover:text-slate-900" onClick={() => setAdding(true)}>
             +
           </button>
         )}
       </div>
+      {sharing && <ShareDialog target={{ kind: 'teams', id: team.id, name: team.name, role: team.role }} onClose={() => setSharing(false)} />}
       <ul className="ml-2">
         {projects.data?.map((p) => (
           <li key={p.id}>
@@ -166,11 +178,17 @@ function ProjectView({ projectId }: { projectId: string }) {
   const files = useProjectFiles(projectId)
   const { createFile, renameProject, trashProject } = useFileActions()
   const [renaming, setRenaming] = useState(false)
+  const [sharing, setSharing] = useState(false)
   const p = project.data
   const canEdit = p?.role === 'editor' || p?.role === 'owner'
   return (
     <>
       <Header title={p?.name ?? 'Project'}>
+        {p && !p.trashedAt && (
+          <button type="button" className={smallButton} onClick={() => setSharing(true)}>
+            Share
+          </button>
+        )}
         {canEdit && (
           <>
             <button type="button" className={smallButton} onClick={() => setRenaming(true)}>
@@ -189,6 +207,7 @@ function ProjectView({ projectId }: { projectId: string }) {
           </>
         )}
       </Header>
+      {sharing && p && <ShareDialog target={{ kind: 'projects', id: p.id, name: p.name, role: p.role }} onClose={() => setSharing(false)} />}
       {renaming && p && (
         <div className="px-6 pt-3">
           <NameInput
@@ -272,6 +291,7 @@ function FileCard({ file }: { file: FileInfo }) {
   const [menu, setMenu] = useState(false)
   const [renaming, setRenaming] = useState(false)
   const [moving, setMoving] = useState(false)
+  const [sharing, setSharing] = useState(false)
   const canEdit = file.role === 'editor' || file.role === 'owner'
   return (
     <li className="relative rounded-lg border border-slate-200 bg-white hover:border-sky-500">
@@ -295,6 +315,7 @@ function FileCard({ file }: { file: FileInfo }) {
         </div>
       )}
       {moving && <MoveFile file={file} onDone={() => setMoving(false)} />}
+      {sharing && <ShareDialog target={{ kind: 'files', id: file.id, name: file.name, role: file.role }} onClose={() => setSharing(false)} />}
       {canEdit && (
         <button
           type="button"
@@ -310,6 +331,7 @@ function FileCard({ file }: { file: FileInfo }) {
         <div role="menu" className="absolute right-2 top-9 z-10 w-40 rounded border border-slate-200 bg-white py-1 text-sm shadow-lg">
           {(
             [
+              ['Share…', () => setSharing(true)],
               ['Rename', () => setRenaming(true)],
               ['Duplicate', () => duplicateFile.mutate(file.id)],
               ['Move to project…', () => setMoving(true)],
