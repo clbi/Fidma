@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { FileDoc, NodePatch } from '../doc/file.ts'
-import type { BlendMode, CornerRadii, Effect, FidmaNode, NodeId, Paint, StrokeAlign } from '../doc/schema.ts'
+import type { BlendMode, CornerRadii, Effect, FidmaNode, ImagePaint, ImageScaleMode, NodeId, Paint, StrokeAlign } from '../doc/schema.ts'
+import { imagePaint } from './place-image.ts'
 import { useEditor } from './hooks.ts'
 import { field, iconButton, NumberField, Section, TextField } from './fields.tsx'
 import {
@@ -236,6 +237,7 @@ function LayerSection({ file, nodes }: { file: FileDoc; nodes: FidmaNode[] }) {
 const STROKE_ALIGNS: StrokeAlign[] = ['inside', 'center', 'outside']
 
 function PaintsSection({ file, nodes, kind }: { file: FileDoc; nodes: FidmaNode[]; kind: 'fills' | 'strokes' }) {
+  const { actions } = useEditor()
   if (!allHave(nodes, kind)) return null
   const paints = common(nodes, read(kind)) as Mixed<Paint[]> | undefined
   const title = kind === 'fills' ? 'Fill' : 'Stroke'
@@ -245,13 +247,24 @@ function PaintsSection({ file, nodes, kind }: { file: FileDoc; nodes: FidmaNode[
     setPaints(paints === MIXED || !paints ? [solidPaint(color)] : [...paints, solidPaint(color)])
   }
   const list = Array.isArray(paints) ? paints : []
+  const addImage = async () => {
+    const hash = await actions.chooseImage()
+    if (hash) setPaints([...list, imagePaint(hash)])
+  }
   return (
     <Section
       title={title}
       action={
-        <button type="button" aria-label={`Add ${title.toLowerCase()}`} title={`Add ${title.toLowerCase()}`} className={iconButton} onClick={add}>
-          +
-        </button>
+        <div className="flex">
+          {kind === 'fills' && (
+            <button type="button" aria-label="Add image fill" title="Add image fill" className={iconButton} onClick={() => void addImage()}>
+              ▨
+            </button>
+          )}
+          <button type="button" aria-label={`Add ${title.toLowerCase()}`} title={`Add ${title.toLowerCase()}`} className={iconButton} onClick={add}>
+            +
+          </button>
+        </div>
       }
     >
       {paints === MIXED && <p className="text-[11px] text-slate-400">Mixed — click + to replace</p>}
@@ -300,6 +313,8 @@ function PaintRow({ label, paint, onChange, onRemove }: { label: string; paint: 
               if (c) onChange({ ...paint, color: c })
             }}
           />
+        ) : paint.type === 'image' ? (
+          <ImagePaintControls label={label} paint={paint} onChange={onChange} />
         ) : (
           <span className="px-1 text-xs">{paintLabel(paint)}</span>
         )}
@@ -323,6 +338,46 @@ function PaintRow({ label, paint, onChange, onRemove }: { label: string; paint: 
       </button>
       <button type="button" aria-label={`Remove ${label.toLowerCase()}`} className={iconButton} onClick={onRemove}>
         −
+      </button>
+    </div>
+  )
+}
+
+const SCALE_MODES: Array<[ImageScaleMode, string]> = [
+  ['fill', 'Fill'],
+  ['fit', 'Fit'],
+  ['crop', 'Crop'],
+  ['tile', 'Tile'],
+]
+
+function ImagePaintControls({ label, paint, onChange }: { label: string; paint: ImagePaint; onChange: (p: Paint) => void }) {
+  const { actions } = useEditor()
+  return (
+    <div className="flex gap-1">
+      <select
+        aria-label={`${label} scale mode`}
+        className={field}
+        value={paint.scaleMode}
+        onChange={(e) => onChange({ ...paint, scaleMode: e.target.value as ImageScaleMode })}
+      >
+        {SCALE_MODES.map(([m, name]) => (
+          <option key={m} value={m}>
+            {name}
+          </option>
+        ))}
+      </select>
+      <button
+        type="button"
+        aria-label={`Replace ${label.toLowerCase()} image`}
+        title="Replace image"
+        className={iconButton}
+        onClick={() =>
+          void actions.chooseImage().then((hash) => {
+            if (hash) onChange({ ...paint, assetHash: hash })
+          })
+        }
+      >
+        ⇄
       </button>
     </div>
   )

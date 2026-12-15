@@ -1,164 +1,122 @@
 /**
- * Opens a file for the editor. A file the server knows (F-07) is kept in
- * IndexedDB for offline reload and joins the file's room (D-03), which syncs
- * it with the server and other people. Any other id is a file that lives only
- * in this browser: IndexedDB when it is there, memory otherwise. A local file
- * with no pages gets its first page; a server file gets it from the room.
+ * Opens a file for the editor. Every file is kept in this browser's
+ * IndexedDB (memory when there is none). A file of the server (its id is a
+ * UUID, from the file browser) also joins its room (D-03), which syncs it
+ * with the server and other people. A file with no pages gets its first
+ * page; a server file only after its room synced, or when it cannot be
+ * reached, so it never gets a second first page.
  */
-import { api } from '../api/client.ts'
 import { FileDoc } from '../doc/file.ts'
 import { openLocalFile } from '../doc/local.ts'
-import { RoomClient, roomUrl, type RoomState } from '../doc/room.ts'
+import { RoomClient, roomUrl, type RoomSocket } from '../doc/room.ts'
 import { DOC_KEYS, SCHEMA_VERSION } from '../doc/schema.ts'
-
-/** The parts of a room the editor uses; RoomClient implements it. */
-export interface EditorRoom {
-  readonly current: RoomState
-  onState(listener: (state: RoomState) => void): () => void
-}
 
 export interface OpenFile {
   file: FileDoc
-  /** The file's room; absent for a file that lives only in this browser. */
-  room?: EditorRoom
+  /** The file's room, for files of the server. */
+  room?: RoomClient
   close: () => void
 }
 
 export type FileOpener = (fileId: string) => Promise<OpenFile>
 
-export interface FileOpenerOptions {
-  /** Whether the server has a file with this id; false when it cannot tell. */
-  isServerFile?: (fileId: string) => Promise<boolean>
-  /** Opens the IndexedDB copy, or a memory doc when IndexedDB is missing. */
-  openStored?: (fileId: string) => Promise<{ file: FileDoc; close: () => void }>
-  /** Joins the room of a server file. */
-  joinRoom?: (fileId: string, file: FileDoc) => EditorRoom & { destroy(): void }
-  /** How long to wait for the first sync of a server file with no local copy. */
-  syncTimeout?: number
-}
-
-interface Opened {
-  file: FileDoc
-  room?: EditorRoom
-  close: () => void
-}
-
 interface Shared {
-  opened: Promise<Opened>
+  opened: Promise<{ file: FileDoc; room?: RoomClient; close: () => void }>
   users: number
 }
 
-/** Creates a file opener; the editor uses openEditorFile, tests pass fakes. */
-export function createFileOpener(options: FileOpenerOptions = {}): FileOpener {
-  const isServerFile = options.isServerFile ?? serverHasFile
-  const openStored = options.openStored ?? openStoredFile
-  const joinRoom = options.joinRoom ?? joinFileRoom
-  const syncTimeout = options.syncTimeout ?? 10_000
+/**
+ * Open files by id. React mounts the editor twice in development, and the
+ * second mount must get the same FileDoc, or both would seed an empty file.
+ */
+const shared = new Map<string, Shared>()
 
-  async function openFresh(fileId: string): Promise<Opened> {
-    const [stored, onServer] = await Promise.all([openStored(fileId), isServerFile(fileId)])
-    if (!onServer) {
-      seedIfEmpty(stored.file)
-      return stored
-    }
-    const room = joinRoom(fileId, stored.file)
-    const close = () => {
-      room.destroy()
-      stored.close()
-    }
-    // With no local copy there is nothing to show before the first sync.
-    if (stored.file.pages().length === 0) {
-      try {
-        await firstSync(room, syncTimeout)
-      } catch (err) {
-        close()
-        throw err
-      }
-    }
-    return { file: stored.file, room, close }
+export const openEditorFile: FileOpener = async (fileId) => {
+  let entry = shared.get(fileId)
+  if (!entry) {
+    entry = { opened: openFresh(fileId), users: 0 }
+    shared.set(fileId, entry)
   }
-
-  /**
-   * Open files by id. React mounts the editor twice in development, and the
-   * second mount must get the same FileDoc, or both would seed an empty file.
-   */
-  const shared = new Map<string, Shared>()
-
-  return async (fileId) => {
-    let entry = shared.get(fileId)
-    if (!entry) {
-      entry = { opened: openFresh(fileId), users: 0 }
-      shared.set(fileId, entry)
-    }
-    entry.users++
-    const current = entry
-    const opened = await current.opened.catch((err: unknown) => {
-      if (shared.get(fileId) === current) shared.delete(fileId)
-      throw err
-    })
-    let closed = false
-    return {
-      file: opened.file,
-      room: opened.room,
-      close: () => {
-        if (closed) return
-        closed = true
-        current.users--
-        // Close a moment later, so an immediate remount reuses the open file.
-        setTimeout(() => {
-          if (current.users > 0 || shared.get(fileId) !== current) return
-          shared.delete(fileId)
-          opened.close()
-        }, 0)
-      },
-    }
+  entry.users++
+  const current = entry
+  const opened = await current.opened.catch((err: unknown) => {
+    if (shared.get(fileId) === current) shared.delete(fileId)
+    throw err
+  })
+  let closed = false
+  return {
+    file: opened.file,
+    room: opened.room,
+    close: () => {
+      if (closed) return
+      closed = true
+      current.users--
+      // Close a moment later, so an immediate remount reuses the open file.
+      setTimeout(() => {
+        if (current.users > 0 || shared.get(fileId) !== current) return
+        shared.delete(fileId)
+        opened.close()
+      }, 0)
+    },
   }
 }
 
-export const openEditorFile: FileOpener = createFileOpener()
+const SERVER_FILE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
-/** Resolves once the room has synced and the file has its first page. */
-function firstSync(room: EditorRoom, timeout: number): Promise<void> {
-  return new Promise((resolve, reject) => {
-    let stop = () => {}
-    const timer = setTimeout(() => {
-      stop()
-      reject(new Error('the server did not answer; try again when you are online'))
-    }, timeout)
-    const check = (state: RoomState) => {
-      if (state.status !== 'synced') return
+/** Whether a file id names a file of the server (a UUID) rather than one only in this browser. */
+export function isServerFile(fileId: string): boolean {
+  return SERVER_FILE.test(fileId)
+}
+
+/** How long to wait for a room to sync before showing a file that is still empty. */
+export const SYNC_WAIT_MS = 5000
+
+/** For tests: how rooms connect. */
+export const roomSockets: { create?: (url: string) => RoomSocket } = {}
+
+async function openFresh(fileId: string): Promise<{ file: FileDoc; room?: RoomClient; close: () => void }> {
+  let file: FileDoc
+  let closeLocal: () => void
+  if (typeof indexedDB === 'undefined') {
+    file = new FileDoc()
+    closeLocal = () => file.destroy()
+  } else {
+    const local = await openLocalFile(fileId)
+    file = local.file
+    closeLocal = () => void local.close()
+  }
+  const canConnect = typeof WebSocket !== 'undefined' || roomSockets.create !== undefined
+  if (!isServerFile(fileId) || !canConnect) {
+    seedIfEmpty(file)
+    return { file, close: closeLocal }
+  }
+  const room = new RoomClient({ url: roomUrl(fileId), file, createSocket: roomSockets.create })
+  room.connect()
+  if (file.pages().length === 0) await firstSync(room)
+  if (!room.current.readOnly) seedIfEmpty(file)
+  return {
+    file,
+    room,
+    close: () => {
+      room.destroy()
+      closeLocal()
+    },
+  }
+}
+
+/** Resolves when the room synced, went offline, or after SYNC_WAIT_MS. */
+function firstSync(room: RoomClient): Promise<void> {
+  return new Promise((resolve) => {
+    const done = () => {
       clearTimeout(timer)
       stop()
       resolve()
     }
-    stop = room.onState(check)
-    check(room.current)
+    const timer = setTimeout(done, SYNC_WAIT_MS)
+    const stop = room.onState((state) => {
+      if (state.status === 'synced' || state.status === 'offline' || state.status === 'closed') done()
+    })
   })
-}
-
-async function serverHasFile(fileId: string): Promise<boolean> {
-  try {
-    const { response } = await api.GET('/files/{fileId}', { params: { path: { fileId } } })
-    return response.ok
-  } catch {
-    // No server (offline or a static preview): the file can only be local.
-    return false
-  }
-}
-
-async function openStoredFile(fileId: string): Promise<{ file: FileDoc; close: () => void }> {
-  if (typeof indexedDB === 'undefined') {
-    const file = new FileDoc()
-    return { file, close: () => file.destroy() }
-  }
-  const local = await openLocalFile(fileId)
-  return { file: local.file, close: () => void local.close() }
-}
-
-function joinFileRoom(fileId: string, file: FileDoc): RoomClient {
-  const room = new RoomClient({ url: roomUrl(fileId), file })
-  room.connect()
-  return room
 }
 
 /** Gives an empty file its first page. */

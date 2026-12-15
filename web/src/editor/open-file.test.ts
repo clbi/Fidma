@@ -1,7 +1,6 @@
-import { expect, test, vi } from 'vitest'
+import { describe, expect, test } from 'vitest'
 import { FileDoc } from '../doc/file.ts'
-import { createFileOpener, openEditorFile, seedIfEmpty } from './open-file.ts'
-import type { RoomState } from '../doc/room.ts'
+import { isServerFile, openEditorFile, roomSockets, seedIfEmpty } from './open-file.ts'
 
 test('an empty file gets one page, once', () => {
   const file = new FileDoc()
@@ -18,81 +17,35 @@ test('opening the same file twice shares one FileDoc', async () => {
   b.close()
 })
 
-function fakeRoom(file: FileDoc, seedOnSync = true) {
-  let state: RoomState = { status: 'connecting', readOnly: false, pending: 0, peers: [] }
-  const listeners = new Set<(s: RoomState) => void>()
-  const room = {
-    destroyed: false,
-    get current() {
-      return state
-    },
-    onState(l: (s: RoomState) => void) {
-      listeners.add(l)
-      return () => listeners.delete(l)
-    },
-    destroy() {
-      room.destroyed = true
-    },
-    sync() {
-      if (seedOnSync) file.initialize()
-      state = { ...state, status: 'synced' }
-      for (const l of listeners) l(state)
-    },
-  }
-  return room
-}
-
-test('a local file is seeded and joins no room', async () => {
-  const join = vi.fn()
-  const open = createFileOpener({ isServerFile: async () => false, joinRoom: join })
-  const opened = await open('local-1')
-  expect(opened.room).toBeUndefined()
-  expect(opened.file.pages()).toHaveLength(1)
-  expect(join).not.toHaveBeenCalled()
-  opened.close()
-})
-
-test('a server file with no local copy waits for the room and is not seeded locally', async () => {
-  let room: ReturnType<typeof fakeRoom> | undefined
-  const open = createFileOpener({
-    isServerFile: async () => true,
-    joinRoom: (_id, file) => {
-      room = fakeRoom(file)
-      return room
-    },
+describe('server files', () => {
+  test('a server file joins its room and gets its first page when the room cannot be reached', async () => {
+    const urls: string[] = []
+    roomSockets.create = (url) => {
+      urls.push(url)
+      const socket = {
+        binaryType: '',
+        readyState: 3,
+        onopen: null,
+        onmessage: null,
+        onclose: null as ((ev: { code: number; reason: string }) => void) | null,
+        onerror: null,
+        send() {},
+        close() {},
+      }
+      setTimeout(() => socket.onclose?.({ code: 1006, reason: '' }), 0)
+      return socket
+    }
+    try {
+      const id = '0b0b0b0b-1111-4222-8333-444455556666'
+      expect(isServerFile(id)).toBe(true)
+      expect(isServerFile('scratch')).toBe(false)
+      const opened = await openEditorFile(id)
+      expect(urls[0]).toMatch(/\/rooms\/0b0b0b0b-1111-4222-8333-444455556666$/)
+      expect(opened.room).toBeDefined()
+      expect(opened.file.pages()).toHaveLength(1)
+      opened.close()
+    } finally {
+      delete roomSockets.create
+    }
   })
-  const opening = open('server-1')
-  await vi.waitFor(() => expect(room).toBeDefined())
-  room!.sync()
-  const opened = await opening
-  expect(opened.room).toBe(room)
-  expect(opened.file.pages()).toHaveLength(1)
-  opened.close()
-  await new Promise((r) => setTimeout(r, 0))
-  expect(room!.destroyed).toBe(true)
-})
-
-test('a server file with a local copy opens before the room syncs', async () => {
-  const local = new FileDoc()
-  seedIfEmpty(local)
-  const open = createFileOpener({
-    isServerFile: async () => true,
-    openStored: async () => ({ file: local, close: () => {} }),
-    joinRoom: (_id, file) => fakeRoom(file),
-  })
-  const opened = await open('server-2')
-  expect(opened.file).toBe(local)
-  expect(opened.room?.current.status).toBe('connecting')
-  opened.close()
-})
-
-test('opening fails when a server file never syncs', async () => {
-  let room: ReturnType<typeof fakeRoom> | undefined
-  const open = createFileOpener({
-    isServerFile: async () => true,
-    joinRoom: (_id, file) => (room = fakeRoom(file)),
-    syncTimeout: 10,
-  })
-  await expect(open('server-3')).rejects.toThrow(/did not answer/)
-  expect(room!.destroyed).toBe(true)
 })

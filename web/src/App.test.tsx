@@ -2,9 +2,10 @@ import { createMemoryHistory } from '@tanstack/react-router'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { expect, test } from 'vitest'
 import { App } from './App.tsx'
+import { fakeApi } from './files/fake-api.ts'
 
 function renderAt(path: string) {
-  return render(<App history={createMemoryHistory({ initialEntries: [path] })} />)
+  return render(<App history={createMemoryHistory({ initialEntries: [path] })} api={fakeApi().client} />)
 }
 
 test('file browser is the start page and links to the editor', async () => {

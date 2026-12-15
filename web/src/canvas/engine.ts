@@ -7,7 +7,7 @@
 import type { NodeId } from '../doc/schema'
 import { Canvas2DRenderer } from './canvas2d'
 import { FontLoader } from './fonts'
-import { ImageCache } from './images'
+import { ImageCache, type AssetUrl } from './images'
 import { attachViewportInput, type ViewportInputOptions } from './input'
 import { unionRects, type Rect } from './math'
 import type { Renderer, RenderStats } from './renderer'
@@ -21,7 +21,7 @@ export interface CanvasEngineOptions {
   /** Defaults to a Canvas2DRenderer on the canvas, with image and font loading. */
   renderer?: Renderer
   /** URL of an image asset by content hash (F-09), for the default renderer's image fills. */
-  assetUrl?: (assetHash: string) => string
+  assetUrl?: AssetUrl
   viewport?: Viewport
   /** A canvas stacked above the scene canvas for rulers; none means no rulers. */
   overlay?: HTMLCanvasElement

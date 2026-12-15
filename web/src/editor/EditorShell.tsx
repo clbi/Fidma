@@ -1,12 +1,13 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import type { FileDoc } from '../doc/file.ts'
-import type { RoomState } from '../doc/room.ts'
+import type { RoomClient, RoomState } from '../doc/room.ts'
+import { FileAssets, LocalAssetStore, ServerAssetStore } from './assets.ts'
 import { CanvasHost } from './CanvasHost.tsx'
 import { EditorProvider } from './context.tsx'
 import { EditorCanvas } from './EditorCanvas.tsx'
 import { useEditor, useShortcuts } from './hooks.ts'
 import { LeftPanel } from './LeftPanel.tsx'
-import { openEditorFile, type EditorRoom, type FileOpener } from './open-file.ts'
+import { isServerFile, openEditorFile, type FileOpener } from './open-file.ts'
 import { RightPanel } from './RightPanel.tsx'
 import { Selection } from './selection.ts'
 import { useEditorState } from './store.ts'
@@ -31,7 +32,7 @@ export function EditorShell({ fileId, openFile = openEditorFile, mac }: EditorSh
 
 type Loaded =
   | { status: 'loading' }
-  | { status: 'ready'; file: FileDoc; room?: EditorRoom }
+  | { status: 'ready'; file: FileDoc; room?: RoomClient }
   | { status: 'error'; message: string }
 
 function useOpenFile(fileId: string, openFile: FileOpener): Loaded {
@@ -60,7 +61,7 @@ function useOpenFile(fileId: string, openFile: FileOpener): Loaded {
 const noRoom = (): RoomState | null => null
 
 /** The room's state, or null for a file that lives only in this browser. */
-function useRoomState(room: EditorRoom | undefined): RoomState | null {
+function useRoomState(room: RoomClient | undefined): RoomState | null {
   return useSyncExternalStore(
     room ? (listener) => room.onState(listener) : () => () => {},
     room ? () => room.current : noRoom,
@@ -78,6 +79,8 @@ function Layout({ fileId, openFile }: { fileId: string; openFile: FileOpener }) 
   useEffect(() => {
     if (store.get().readOnly !== readOnly) store.set({ readOnly })
   }, [store, readOnly])
+  // Images stay in this browser and go to the server's asset storage when the file is there.
+  const [assets] = useState(() => new FileAssets(new LocalAssetStore(), isServerFile(fileId) ? new ServerAssetStore(fileId) : null))
 
   useShortcuts([
     ...tools.flatMap((tool) =>
@@ -99,7 +102,7 @@ function Layout({ fileId, openFile }: { fileId: string; openFile: FileOpener }) 
       <div className="flex min-h-0 flex-1">
         {showUI && <LeftPanel file={loaded.status === 'ready' ? loaded.file : null} selection={selection} />}
         {loaded.status === 'ready' ? (
-          <EditorCanvas file={loaded.file} selection={selection} fileId={fileId} />
+          <EditorCanvas file={loaded.file} selection={selection} fileId={fileId} assets={assets} />
         ) : (
           <div className="relative flex min-w-0 flex-1">
             <CanvasHost />
