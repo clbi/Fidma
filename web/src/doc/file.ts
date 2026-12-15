@@ -12,6 +12,7 @@
 import * as Y from 'yjs'
 import {
   DOC_KEYS,
+  RECORD_KEYS,
   SCHEMA_VERSION,
   buildTree,
   canHaveChildren,
@@ -27,6 +28,8 @@ import {
   type NodeTree,
   type NodeType,
   type PageNode,
+  type RecordKey,
+  type RecordTypes,
   type SceneNode,
   type TreeEntry,
 } from './schema.ts'
@@ -53,6 +56,8 @@ export interface FileChange {
   pages: boolean
   /** True when the file meta changed. */
   meta: boolean
+  /** Ids of records written or deleted, per record map (styles, variables, libraries). */
+  records: Map<RecordKey, Set<string>>
   /** True when the change came from this FileDoc (not from a remote peer or storage). */
   local: boolean
   /** The transaction origin. */
@@ -71,6 +76,37 @@ export interface Placement {
   parentId: NodeId
   /** 0 is the first (bottom-most) child; omitted or past the end means last (top-most). */
   position?: number
+}
+
+/**
+ * A layer adds what is derived from the stored document to what readers see
+ * (design systems, S-01 to S-06): the content of instances, values of styles
+ * and variables, layout. Layers are asked in the order they were added.
+ */
+export interface FileLayer {
+  /**
+   * The node as readers see it. `node` is the stored node, or null for an id
+   * that is not stored. Return undefined to leave it as it is.
+   */
+  read?(id: NodeId, node: FidmaNode | null): FidmaNode | null | undefined
+  /** Nodes that are not stored but should be read, such as the content of instances. */
+  extraNodes?(): Iterable<FidmaNode>
+  /**
+   * Called before a patch is written. Returns the patch to write (it may add
+   * or drop fields), or null when the layer wrote it some other way.
+   */
+  write?(id: NodeId, patch: Record<string, unknown>): Record<string, unknown> | null
+  /**
+   * Called at the end of every local transaction, inside it, with the nodes
+   * written and their fields: derived writes (layout) join the same step.
+   */
+  commit?(touched: ReadonlyMap<NodeId, ReadonlySet<string>>): void
+  /**
+   * Called after every transaction, before the change listeners: the layer
+   * forgets what it derived from changed data and adds the derived nodes
+   * that changed to the event.
+   */
+  changed?(change: FileChange): void
 }
 
 export class FileVersionError extends Error {
@@ -92,7 +128,11 @@ export class FileDoc {
   private readonly meta: Y.Map<unknown>
   private readonly pageList: Y.Array<string>
   private readonly nodeMaps: Y.Map<NodeMap>
+  private readonly recordMaps: Record<RecordKey, Y.Map<unknown>>
   private readonly listeners = new Set<FileChangeListener>()
+  private readonly layers: FileLayer[] = []
+  private depth = 0
+  private touched: Map<NodeId, Set<string>> | null = null
   private readonly nodeCache = new Map<NodeId, FidmaNode | null>()
   private treeCache: NodeTree | null = null
   private pending: FileChange | null = null
@@ -106,11 +146,18 @@ export class FileDoc {
     this.meta = ydoc.getMap(DOC_KEYS.meta)
     this.pageList = ydoc.getArray<string>(DOC_KEYS.pages)
     this.nodeMaps = ydoc.getMap<NodeMap>(DOC_KEYS.nodes)
+    this.recordMaps = {
+      styles: ydoc.getMap(DOC_KEYS.styles),
+      variables: ydoc.getMap(DOC_KEYS.variables),
+      variableCollections: ydoc.getMap(DOC_KEYS.variableCollections),
+      libraries: ydoc.getMap(DOC_KEYS.libraries),
+    }
     this.checkVersion()
 
     this.nodeMaps.observeDeep(this.onNodesEvents)
     this.pageList.observe(this.onPagesEvent)
     this.meta.observe(this.onMetaEvent)
+    for (const key of RECORD_KEYS) this.recordMaps[key].observe(this.recordObserver(key))
     ydoc.on('afterTransaction', this.onAfterTransaction)
   }
 
@@ -150,8 +197,25 @@ export class FileDoc {
     this.nodeMaps.unobserveDeep(this.onNodesEvents)
     this.pageList.unobserve(this.onPagesEvent)
     this.meta.unobserve(this.onMetaEvent)
+    for (const [key, observer] of this.recordObservers) this.recordMaps[key].unobserve(observer)
     this.ydoc.off('afterTransaction', this.onAfterTransaction)
     this.listeners.clear()
+    this.layers.length = 0
+  }
+
+  // -------------------------------------------------------------------------
+  // Layers
+  // -------------------------------------------------------------------------
+
+  /** Adds a layer of derived data (see FileLayer). Returns a function that removes it. */
+  addLayer(layer: FileLayer): () => void {
+    this.layers.push(layer)
+    this.treeCache = null
+    return () => {
+      const i = this.layers.indexOf(layer)
+      if (i >= 0) this.layers.splice(i, 1)
+      this.treeCache = null
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -183,6 +247,16 @@ export class FileDoc {
    * between callers until the node changes: treat it as read-only.
    */
   node(id: NodeId): FidmaNode | null {
+    let node = this.storedNode(id)
+    for (const layer of this.layers) {
+      const read = layer.read?.(id, node)
+      if (read !== undefined) node = read
+    }
+    return node
+  }
+
+  /** A node as stored, without what layers derive (see FileLayer). */
+  storedNode(id: NodeId): FidmaNode | null {
     if (this.nodeCache.has(id)) return this.nodeCache.get(id)!
     const map = this.nodeMaps.get(id)
     const node = map instanceof Y.Map ? normalizeNode({ ...map.toJSON(), id }) : null
@@ -201,12 +275,42 @@ export class FileDoc {
     return this.nodeMaps.has(id)
   }
 
-  /** Every readable node, in no particular order. */
+  /** Every readable node, in no particular order, with the nodes layers derive. */
   *nodes(): IterableIterator<FidmaNode> {
     for (const id of this.nodeMaps.keys()) {
       const node = this.node(id)
       if (node) yield node
     }
+    for (const layer of this.layers) if (layer.extraNodes) yield* layer.extraNodes()
+  }
+
+  // -------------------------------------------------------------------------
+  // Records: styles, variables, libraries
+  // -------------------------------------------------------------------------
+
+  /** Every record of a map, in no particular order. */
+  records<K extends RecordKey>(key: K): RecordTypes[K][] {
+    return [...this.recordMaps[key].values()].map((r) => cloneJSON(r) as RecordTypes[K])
+  }
+
+  /** One record, or null. */
+  record<K extends RecordKey>(key: K, id: string): RecordTypes[K] | null {
+    const value = this.recordMaps[key].get(id)
+    return value === undefined ? null : (cloneJSON(value) as RecordTypes[K])
+  }
+
+  /** Adds or replaces a record (whole). Equal values make no update. */
+  putRecord<K extends RecordKey>(key: K, value: RecordTypes[K]): void {
+    const map = this.recordMaps[key]
+    if (sameJSON(map.get(value.id), value)) return
+    this.transact(() => map.set(value.id, cloneJSON(value)))
+  }
+
+  /** Deletes a record. */
+  removeRecord(key: RecordKey, id: string): void {
+    const map = this.recordMaps[key]
+    if (!map.has(id)) return
+    this.transact(() => map.delete(id))
   }
 
   /** The derived tree (schema.buildTree), cached until the structure changes. */
@@ -269,9 +373,40 @@ export class FileDoc {
   transact<R>(fn: () => R, origin: unknown = this.localOrigin): R {
     let result!: R
     this.ydoc.transact(() => {
-      result = fn()
+      const outer = this.depth === 0
+      this.depth++
+      if (outer) this.touched = new Map()
+      try {
+        result = fn()
+        if (outer && origin === this.localOrigin) this.commitLayers()
+      } finally {
+        this.depth--
+        if (outer) this.touched = null
+      }
     }, origin)
     return result
+  }
+
+  /** Lets layers add derived writes to the transaction; repeats while they write more. */
+  private commitLayers(): void {
+    const committers = this.layers.filter((l) => l.commit)
+    if (committers.length === 0) return
+    let round = this.touched!
+    for (let i = 0; i < 8 && round.size > 0; i++) {
+      this.touched = new Map()
+      for (const layer of committers) layer.commit!(round)
+      round = this.touched
+    }
+  }
+
+  private touchNode(id: NodeId, field: string): void {
+    if (!this.touched) return
+    let set = this.touched.get(id)
+    if (!set) {
+      set = new Set()
+      this.touched.set(id, set)
+    }
+    set.add(field)
   }
 
   /** Adds a page at `position` in the page list (default: last). */
@@ -332,6 +467,20 @@ export class FileDoc {
    * Values equal to the stored ones are skipped, so they make no update.
    */
   update<T extends NodeType>(id: NodeId, patch: NodePatch<T>): void {
+    for (const key of Object.keys(patch)) {
+      if (IDENTITY_FIELDS.has(key)) throw new Error(`update cannot write ${key}; use move`)
+    }
+    this.transact(() => {
+      let fields: Record<string, unknown> | null = patch
+      for (const layer of this.layers) {
+        if (fields && layer.write) fields = layer.write(id, fields)
+      }
+      if (fields) this.updateStored(id, fields)
+    })
+  }
+
+  /** Writes fields of a stored node as they are, without asking layers. */
+  updateStored(id: NodeId, patch: Record<string, unknown>): void {
     const map = this.nodeMap(id)
     this.transact(() => {
       for (const [key, value] of Object.entries(patch)) {
@@ -340,6 +489,7 @@ export class FileDoc {
         if (sameJSON(map.get(key), value)) continue
         map.set(key, cloneJSON(value))
         this.nodeCache.delete(id)
+        this.touchNode(id, key)
       }
     })
   }
@@ -355,9 +505,19 @@ export class FileDoc {
     }
     const index = this.indexFor(placement, id)
     const map = this.nodeMap(id)
+    const oldParent = map.get('parentId')
     this.transact(() => {
-      if (map.get('parentId') !== placement.parentId) map.set('parentId', placement.parentId)
-      if (map.get('index') !== index) map.set('index', index)
+      if (oldParent !== placement.parentId) {
+        map.set('parentId', placement.parentId)
+        this.touchNode(id, 'parentId')
+        if (typeof oldParent === 'string') this.touchNode(oldParent, '*children')
+        this.touchNode(placement.parentId, '*children')
+      }
+      if (map.get('index') !== index) {
+        map.set('index', index)
+        this.touchNode(id, 'index')
+        this.touchNode(placement.parentId, '*children')
+      }
     })
     this.treeCache = null
     this.nodeCache.delete(id)
@@ -383,12 +543,15 @@ export class FileDoc {
     if (node.type === 'page' && this.tree().pages.length <= 1) {
       throw new Error('cannot delete the last page')
     }
-    const ids = this.subtree(id)
+    const ids = this.subtree(id).filter((each) => this.nodeMaps.has(each))
+    const parent = this.parentOf(id)
     this.transact(() => {
       for (const each of ids) {
         this.nodeMaps.delete(each)
         this.nodeCache.delete(each)
+        this.touchNode(each, '*removed')
       }
+      if (parent !== null) this.touchNode(parent, '*children')
       if (node.type === 'page') this.removeFromPageList(id)
     })
     this.treeCache = null
@@ -435,6 +598,7 @@ export class FileDoc {
         structure: false,
         pages: false,
         meta: false,
+        records: new Map(),
         local: origin === this.localOrigin,
         origin,
       }
@@ -490,10 +654,28 @@ export class FileDoc {
     this.change(tr.origin).meta = true
   }
 
+  private readonly recordObservers = new Map<RecordKey, (event: Y.YMapEvent<unknown>, tr: Y.Transaction) => void>()
+
+  private recordObserver(key: RecordKey) {
+    const observer = (event: Y.YMapEvent<unknown>, tr: Y.Transaction) => {
+      const records = this.change(tr.origin).records
+      let ids = records.get(key)
+      if (!ids) {
+        ids = new Set()
+        records.set(key, ids)
+      }
+      for (const id of event.changes.keys.keys()) ids.add(id)
+    }
+    this.recordObservers.set(key, observer)
+    return observer
+  }
+
   private readonly onAfterTransaction = () => {
     const change = this.pending
     this.pending = null
     if (!change) return
+    if (change.structure) this.treeCache = null
+    for (const layer of this.layers) layer.changed?.(change)
     if (change.structure) this.treeCache = null
     for (const listener of this.listeners) listener(change)
   }
@@ -520,6 +702,8 @@ export class FileDoc {
   private writeNode(node: FidmaNode): void {
     this.treeCache = null
     this.nodeCache.delete(node.id)
+    this.touchNode(node.id, '*')
+    if (node.parentId !== null) this.touchNode(node.parentId, '*children')
     const map = new Y.Map<unknown>()
     for (const [key, value] of Object.entries(node)) {
       if (value !== undefined) map.set(key, value)

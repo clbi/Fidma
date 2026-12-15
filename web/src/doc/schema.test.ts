@@ -11,6 +11,7 @@ import {
   indexAt,
   indexBetween,
   indexesAt,
+  isDerivedId,
   isNodeType,
   newNodeId,
   normalizeNode,
@@ -220,6 +221,22 @@ describe('buildTree', () => {
       expect(tree.children.get('p')).toEqual(reference.children.get('p'))
       expect(tree.repaired).toEqual(reference.repaired)
     }
+  })
+
+  test('accepts derived nodes under an instance, and only those', () => {
+    const tree = buildTree(
+      [
+        page('p'),
+        node('i', 'p', 'a0', 'instance'),
+        node('i;x', 'i', 'a0', 'rectangle'),
+        node('stored', 'i', 'a1', 'rectangle'),
+      ],
+      ['p'],
+    )
+    expect(tree.children.get('i')).toEqual(['i;x'])
+    expect(tree.repaired).toEqual(['stored'])
+    expect(isDerivedId('i;x')).toBe(true)
+    expect(isDerivedId('abc')).toBe(false)
   })
 
   test('with no pages, nothing is placed', () => {

@@ -301,3 +301,74 @@ describe('concurrent edits', () => {
     expect(ra.y).toBe(2)
   })
 })
+
+describe('records', () => {
+  test('put, read, delete and change events', () => {
+    const file = FileDoc.create()
+    const changes = record(file)
+    const style = { id: 's1', type: 'fill' as const, name: 'Brand/Red', description: '', index: 'a0', paints: [solid(WHITE)] }
+    file.putRecord('styles', style)
+    expect(file.record('styles', 's1')).toEqual(style)
+    expect(file.records('styles')).toEqual([style])
+    expect(changes.at(-1)!.records.get('styles')).toEqual(new Set(['s1']))
+    file.putRecord('styles', style)
+    expect(changes).toHaveLength(1)
+    file.removeRecord('styles', 's1')
+    expect(file.record('styles', 's1')).toBeNull()
+    expect(changes).toHaveLength(2)
+  })
+
+  test('sync between peers', () => {
+    const [a, b] = connectedPair()
+    a.putRecord('variableCollections', { id: 'c', name: 'Theme', modes: [{ id: 'm', name: 'Light' }], defaultModeId: 'm', index: 'a0' })
+    expect(b.record('variableCollections', 'c')?.name).toBe('Theme')
+  })
+})
+
+describe('layers', () => {
+  test('read, extra nodes, write and change', () => {
+    const file = FileDoc.create()
+    const page = file.pages()[0]
+    const rect = file.addNode('rectangle', { parentId: page.id }, { name: 'R' })
+    const seen: FileChange[] = []
+    file.addLayer({
+      read: (id, node) => (id === 'virtual' ? { ...rect, id: 'virtual', name: 'V' } : node && node.id === rect.id ? { ...node, name: `${node.name}!` } : undefined),
+      extraNodes: () => [{ ...rect, id: 'virtual', name: 'V' }],
+      write: (id, patch) => (id === 'virtual' ? null : { ...patch, opacity: 0.5 }),
+      changed: (change) => seen.push(change),
+    })
+    expect(file.node(rect.id)?.name).toBe('R!')
+    expect(file.storedNode(rect.id)?.name).toBe('R')
+    expect(file.node('virtual')?.name).toBe('V')
+    expect([...file.nodes()].map((n) => n.id)).toContain('virtual')
+    file.update('virtual', { name: 'ignored' })
+    file.update(rect.id, { name: 'S' })
+    expect(file.storedNode(rect.id)).toMatchObject({ name: 'S', opacity: 0.5 })
+    expect(seen).toHaveLength(1)
+  })
+
+  test('commit writes join the local transaction and see the touched fields', () => {
+    const file = FileDoc.create()
+    const page = file.pages()[0]
+    const a = file.addNode('rectangle', { parentId: page.id })
+    const b = file.addNode('rectangle', { parentId: page.id })
+    const touched: string[][] = []
+    file.addLayer({
+      commit: (t) => {
+        touched.push([...t.keys()])
+        const fields = t.get(a.id)
+        if (fields?.has('x')) file.update<'rectangle'>(b.id, { x: (file.node(a.id) as { x: number }).x })
+      },
+    })
+    const changes = record(file)
+    file.update<'rectangle'>(a.id, { x: 42 })
+    expect(changes).toHaveLength(1)
+    expect(file.node(b.id)).toMatchObject({ x: 42 })
+    expect(touched).toEqual([[a.id], [b.id]])
+    // Remote changes are not committed again.
+    const other = FileDoc.fromUpdate(file.encode())
+    other.addLayer({ commit: () => touched.push(['remote']) })
+    other.applyUpdate(file.encode())
+    expect(touched).toHaveLength(2)
+  })
+})

@@ -11,7 +11,7 @@
 import * as Y from 'yjs'
 import { api, throwIfError, type Schemas } from '../api/client.ts'
 import { FileDoc } from './file.ts'
-import { DOC_KEYS } from './schema.ts'
+import { DOC_KEYS, RECORD_KEYS } from './schema.ts'
 
 export type FileVersion = Schemas['FileVersion']
 
@@ -57,7 +57,7 @@ export function decodeVersion(bundle: Uint8Array): FileDoc {
  * Makes the live file equal to `version`, as one transaction made through
  * the live FileDoc (so it is one undo step). Nodes the version lacks are
  * deleted, nodes it has are added or have their fields set, and the page
- * list and file settings are copied. Returns whether anything changed.
+ * list, file settings and records (styles, variables, libraries) are copied. Returns whether anything changed.
  */
 export function restoreVersion(file: FileDoc, version: FileDoc): boolean {
   const live = file.ydoc
@@ -90,6 +90,9 @@ export function restoreVersion(file: FileDoc, version: FileDoc): boolean {
       if (copyMap(source, target)) changed = true
     }
     if (copyMap(fromMeta, liveMeta)) changed = true
+    for (const key of RECORD_KEYS) {
+      if (copyMap(from.getMap<unknown>(DOC_KEYS[key]), live.getMap<unknown>(DOC_KEYS[key]))) changed = true
+    }
     const pages = fromPages.toArray()
     if (JSON.stringify(pages) !== JSON.stringify(livePages.toArray())) {
       livePages.delete(0, livePages.length)
