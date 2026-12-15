@@ -397,7 +397,7 @@ export class FileDoc {
     const committers = this.layers.filter((l) => l.commit)
     if (committers.length === 0) return
     let round = this.touched!
-    for (let i = 0; i < 8 && round.size > 0; i++) {
+    for (let i = 0; i < 32 && round.size > 0; i++) {
       this.touched = new Map()
       for (const layer of committers) layer.commit!(round)
       round = this.touched

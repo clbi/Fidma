@@ -3,12 +3,14 @@
  * constraints, styles, variables and libraries, on top of a FileDoc.
  */
 import type { FileDoc } from '../file.ts'
+import { ConstraintLayer } from './constraints.ts'
 import { InstanceLayer } from './instances.ts'
 import { LayoutLayer } from './layout.ts'
 
 export interface Systems {
   instances: InstanceLayer
   layout: LayoutLayer
+  constraints: ConstraintLayer
 }
 
 const installed = new WeakMap<FileDoc, Systems>()
@@ -22,9 +24,12 @@ export function installSystems(file: FileDoc): Systems {
   if (!systems) {
     const instances = new InstanceLayer(file)
     file.addLayer(instances)
+    // Constraints first: a resized frame moves its children, then layout runs.
+    const constraints = new ConstraintLayer(file)
+    file.addLayer(constraints)
     const layout = new LayoutLayer(file)
     file.addLayer(layout)
-    systems = { instances, layout }
+    systems = { instances, layout, constraints }
     installed.set(file, systems)
   }
   return systems

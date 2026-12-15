@@ -24,6 +24,7 @@ import {
 } from './properties.ts'
 import { AutoLayoutPanel } from './AutoLayoutPanel.tsx'
 import { ComponentPanel } from './ComponentPanel.tsx'
+import { ConstraintsPanel } from './ConstraintsPanel.tsx'
 import { PathPanel } from './PathPanel.tsx'
 import { TextPanel } from './TextPanel.tsx'
 import { useFileChanges } from './use-doc.ts'
@@ -58,6 +59,7 @@ export function DesignPanel({ file, ids }: { file: FileDoc; ids: readonly NodeId
       {nodes.length === 1 && <ComponentPanel file={file} node={nodes[0]} />}
       <LayoutSection file={file} nodes={nodes} />
       <AutoLayoutPanel file={file} nodes={nodes} />
+      <ConstraintsPanel file={file} nodes={nodes} />
       <LayerSection file={file} nodes={nodes} />
       {text && <TextPanel node={text} />}
       <PaintsSection file={file} nodes={nodes} kind="fills" />
