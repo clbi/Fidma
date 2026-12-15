@@ -1,8 +1,10 @@
 package room
 
 import (
+	"context"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/coder/websocket"
 	"github.com/google/uuid"
@@ -59,8 +61,39 @@ func (h *Hub) Handler(authorize Authorize, originPatterns []string) http.Handler
 		if err != nil {
 			return // Accept has written the response.
 		}
-		h.Serve(r.Context(), ws, fileID, acc.Peer, acc.CanEdit)
+		ctx, cancel := context.WithCancel(r.Context())
+		defer cancel()
+		go h.recheck(ctx, cancel, r, fileID, authorize, acc)
+		h.Serve(ctx, ws, fileID, acc.Peer, acc.CanEdit)
 	})
+}
+
+// recheck asks authorize again every RecheckEvery and ends the connection
+// (by cancelling it) when the person lost access or edit rights, for
+// example because they were removed from the file or it was trashed. The
+// client reconnects and gets the current answer. A failed check that is not
+// a refusal (a database hiccup) keeps the connection.
+func (h *Hub) recheck(ctx context.Context, cancel context.CancelFunc, r *http.Request, fileID string, authorize Authorize, was Access) {
+	every := h.RecheckEvery
+	if every <= 0 {
+		every = 30 * time.Second
+	}
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		acc, err := authorize(r.WithContext(ctx), fileID)
+		refused := errors.Is(err, ErrUnauthenticated) || errors.Is(err, ErrForbidden) || errors.Is(err, ErrNotFound)
+		if refused || (err == nil && was.CanEdit && !acc.CanEdit) {
+			h.Log.Info("room: access changed; closing connection", "file", fileID, "user", was.Peer.UserID)
+			cancel()
+			return
+		}
+	}
 }
 
 // DenyAll refuses every connection; the default until accounts exist.

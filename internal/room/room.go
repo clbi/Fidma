@@ -95,6 +95,9 @@ type Store interface {
 type Hub struct {
 	Store Store
 	Log   *slog.Logger
+	// RecheckEvery is how often an open connection's access is checked
+	// again; 30 seconds when zero.
+	RecheckEvery time.Duration
 
 	mu    sync.Mutex
 	rooms map[string]*room

@@ -22,8 +22,10 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/clbi/fidma/internal/access"
 	"github.com/clbi/fidma/internal/auth"
 	"github.com/clbi/fidma/internal/buildinfo"
 	"github.com/clbi/fidma/internal/config"
@@ -170,8 +172,8 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready chan<
 	return nil
 }
 
-// roomHandler serves file rooms. Until the permission engine (F-08) every
-// signed-in user may edit every stored file. Logs are stored in Postgres.
+// roomHandler serves file rooms, with their logs in Postgres. Joining needs
+// at least the viewer role on the file; editors and owners may write.
 func roomHandler(cfg config.Config, log *slog.Logger, pool *pgxpool.Pool) http.Handler {
 	hub := room.NewHub(room.NewPGStore(pool), log)
 	var origins []string
@@ -181,19 +183,35 @@ func roomHandler(cfg config.Config, log *slog.Logger, pool *pgxpool.Pool) http.H
 	if cfg.DevMode {
 		origins = append(origins, "localhost:*", "127.0.0.1:*")
 	}
-	authorize := func(r *http.Request, fileID string) (room.Access, error) {
+	return hub.Handler(fileRoomAccess(pool), origins)
+}
+
+// fileRoomAccess decides who may join a file's room: viewers and commenters
+// read, editors and owners also write, and anyone else is told the file
+// does not exist, as the API does.
+func fileRoomAccess(pool *pgxpool.Pool) room.Authorize {
+	return func(r *http.Request, fileID string) (room.Access, error) {
 		p, ok := auth.PrincipalFrom(r.Context())
 		if !ok {
 			return room.Access{}, room.ErrUnauthenticated
 		}
-		if ok, err := room.FileExists(r.Context(), pool, fileID); err != nil {
-			return room.Access{}, err
-		} else if !ok {
+		id, err := uuid.Parse(fileID)
+		if err != nil {
 			return room.Access{}, room.ErrNotFound
 		}
-		return room.Access{Peer: room.Peer{UserID: p.User.ID.String(), Name: p.User.Name}, CanEdit: true}, nil
+		role, err := workspace.FileRole(r.Context(), pool, p.User.ID, p.User.IsAdmin, id)
+		if err != nil {
+			return room.Access{}, err
+		}
+		if !role.Can(access.Viewer) {
+			// No difference between missing and forbidden, as in the API.
+			return room.Access{}, room.ErrNotFound
+		}
+		return room.Access{
+			Peer:    room.Peer{UserID: p.User.ID.String(), Name: p.User.Name},
+			CanEdit: role.Can(access.Editor),
+		}, nil
 	}
-	return hub.Handler(authorize, origins)
 }
 
 // housekeeping runs periodic cleanup until ctx ends.

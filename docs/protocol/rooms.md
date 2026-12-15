@@ -21,8 +21,11 @@ the person is and whether they may edit:
 
 The request is authenticated like the API (session cookie). The Origin
 header must match the installation's host (any localhost port in
-development mode). Until the permission engine (F-08) every signed-in user
-may edit every stored file.
+development mode). The role on the file (F-08, `workspace.FileRole`)
+decides: viewers and commenters join read-only, editors and owners may
+write, and anyone else gets 404, as in the API. Access is checked again
+every 30 seconds; a person who lost access or edit rights is disconnected
+and gets the current answer when the client reconnects.
 
 ## Messages
 
