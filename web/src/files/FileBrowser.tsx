@@ -1,27 +1,400 @@
 import { Link } from '@tanstack/react-router'
+import { useState, type ReactNode } from 'react'
+import {
+  errorMessage,
+  thumbnailUrl,
+  useFileActions,
+  useMe,
+  useProject,
+  useProjectFiles,
+  useProjects,
+  useRecentFiles,
+  useTeams,
+  useTrash,
+  type FileInfo,
+  type Project,
+  type Team,
+} from './api.ts'
+import { SignIn } from './SignIn.tsx'
 
-// Placeholder until the file browser lands (E-02, after the files API F-07).
-export function FileBrowser() {
+export type BrowserView = { kind: 'recent' } | { kind: 'project'; projectId: string } | { kind: 'trash' }
+
+/** The file browser (E-02): recent files, teams and their projects, and the trash. */
+export function FileBrowser({ view = { kind: 'recent' } }: { view?: BrowserView }) {
+  const me = useMe()
+  if (me.isPending) return <p className="p-6 text-sm text-slate-500">Loading…</p>
+  if (me.data === null) return <SignIn />
   return (
-    <main className="min-h-screen bg-slate-50 text-slate-800">
-      <header className="border-b border-slate-200 bg-white px-6 py-3">
-        <h1 className="text-lg font-semibold">Fidma</h1>
-      </header>
-      <section className="p-6">
-        <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500">Recent files</h2>
-        <ul className="mt-3 grid grid-cols-[repeat(auto-fill,minmax(12rem,1fr))] gap-4">
-          <li>
-            <Link
-              to="/file/$fileId"
-              params={{ fileId: 'scratch' }}
-              className="block rounded-lg border border-slate-200 bg-white p-4 hover:border-sky-500"
-            >
-              <div className="h-24 rounded bg-slate-100" />
-              <p className="mt-2 text-sm font-medium">Scratch file</p>
+    <div className="flex min-h-screen bg-slate-50 text-slate-800">
+      <Sidebar view={view} name={me.data?.name ?? ''} />
+      <main className="min-w-0 flex-1">
+        {view.kind === 'recent' && <RecentView />}
+        {view.kind === 'project' && <ProjectView key={view.projectId} projectId={view.projectId} />}
+        {view.kind === 'trash' && <TrashView />}
+      </main>
+    </div>
+  )
+}
+
+const navItem = (active: boolean) =>
+  `block truncate rounded px-2 py-1 text-sm ${active ? 'bg-sky-100 text-slate-900' : 'text-slate-700 hover:bg-slate-100'}`
+
+function Sidebar({ view, name }: { view: BrowserView; name: string }) {
+  const teams = useTeams()
+  const { createTeam, logout } = useFileActions()
+  const [adding, setAdding] = useState(false)
+  return (
+    <nav aria-label="Browse" className="flex w-60 shrink-0 flex-col gap-1 border-r border-slate-200 bg-white p-3">
+      <div className="mb-2 flex items-center justify-between">
+        <span className="text-lg font-semibold">Fidma</span>
+        <button type="button" className="text-xs text-slate-500 hover:text-slate-800" onClick={() => logout.mutate()} title={`Signed in as ${name}`}>
+          Sign out
+        </button>
+      </div>
+      <Link to="/" className={navItem(view.kind === 'recent')}>
+        Recent
+      </Link>
+      <Link to="/file/$fileId" params={{ fileId: 'scratch' }} className={navItem(false)}>
+        Scratch file (this browser)
+      </Link>
+      <div className="mt-3 flex items-center justify-between px-2">
+        <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Teams</h2>
+        <button type="button" aria-label="New team" title="New team" className="text-slate-500 hover:text-slate-900" onClick={() => setAdding(true)}>
+          +
+        </button>
+      </div>
+      {adding && (
+        <NameInput
+          label="Team name"
+          onDone={(n) => {
+            setAdding(false)
+            if (n) createTeam.mutate(n)
+          }}
+        />
+      )}
+      {teams.data?.map((team) => <TeamNav key={team.id} team={team} view={view} />)}
+      <div className="flex-1" />
+      <Link to="/trash" className={navItem(view.kind === 'trash')}>
+        Trash
+      </Link>
+    </nav>
+  )
+}
+
+function TeamNav({ team, view }: { team: Team; view: BrowserView }) {
+  const projects = useProjects(team.id)
+  const { createProject } = useFileActions()
+  const [adding, setAdding] = useState(false)
+  const canEdit = team.role === 'editor' || team.role === 'owner'
+  return (
+    <section aria-label={team.name} className="mt-1">
+      <div className="flex items-center justify-between px-2">
+        <span className="truncate text-sm font-medium text-slate-900">{team.name}</span>
+        {canEdit && (
+          <button type="button" aria-label={`New project in ${team.name}`} title="New project" className="text-slate-500 hover:text-slate-900" onClick={() => setAdding(true)}>
+            +
+          </button>
+        )}
+      </div>
+      <ul className="ml-2">
+        {projects.data?.map((p) => (
+          <li key={p.id}>
+            <Link to="/project/$projectId" params={{ projectId: p.id }} className={navItem(view.kind === 'project' && view.projectId === p.id)}>
+              {p.name}
             </Link>
           </li>
-        </ul>
-      </section>
-    </main>
+        ))}
+      </ul>
+      {adding && (
+        <NameInput
+          label="Project name"
+          onDone={(n) => {
+            setAdding(false)
+            if (n) createProject.mutate({ teamId: team.id, name: n })
+          }}
+        />
+      )}
+    </section>
   )
+}
+
+function Header({ title, children }: { title: string; children?: ReactNode }) {
+  return (
+    <header className="flex items-center gap-3 border-b border-slate-200 bg-white px-6 py-3">
+      <h1 className="min-w-0 flex-1 truncate text-lg font-semibold">{title}</h1>
+      {children}
+    </header>
+  )
+}
+
+function RecentView() {
+  const files = useRecentFiles()
+  return (
+    <>
+      <Header title="Recent files" />
+      <FileGrid files={files.data} error={files.error} empty="No files yet. Open a project to create one." />
+    </>
+  )
+}
+
+function ProjectView({ projectId }: { projectId: string }) {
+  const project = useProject(projectId)
+  const files = useProjectFiles(projectId)
+  const { createFile, renameProject, trashProject } = useFileActions()
+  const [renaming, setRenaming] = useState(false)
+  const p = project.data
+  const canEdit = p?.role === 'editor' || p?.role === 'owner'
+  return (
+    <>
+      <Header title={p?.name ?? 'Project'}>
+        {canEdit && (
+          <>
+            <button type="button" className={smallButton} onClick={() => setRenaming(true)}>
+              Rename
+            </button>
+            <button type="button" className={smallButton} onClick={() => trashProject.mutate(projectId)}>
+              Move to trash
+            </button>
+            <button
+              type="button"
+              className="rounded bg-sky-600 px-3 py-1 text-sm font-medium text-white hover:bg-sky-700"
+              onClick={() => createFile.mutate({ projectId })}
+            >
+              New file
+            </button>
+          </>
+        )}
+      </Header>
+      {renaming && p && (
+        <div className="px-6 pt-3">
+          <NameInput
+            label="Project name"
+            initial={p.name}
+            onDone={(n) => {
+              setRenaming(false)
+              if (n && n !== p.name) renameProject.mutate({ projectId, name: n })
+            }}
+          />
+        </div>
+      )}
+      {p?.trashedAt && <p className="px-6 pt-3 text-sm text-amber-700">This project is in the trash.</p>}
+      <FileGrid files={files.data} error={files.error ?? project.error} empty="No files in this project yet." />
+    </>
+  )
+}
+
+function TrashView() {
+  const trash = useTrash()
+  const { restoreFile, deleteFile, restoreProject, deleteProject } = useFileActions()
+  const rows: Array<{ id: string; name: string; kind: string; restore: () => void; remove: () => void }> = [
+    ...(trash.data?.projects ?? []).map((p: Project) => ({
+      id: p.id,
+      name: p.name,
+      kind: 'Project',
+      restore: () => restoreProject.mutate(p.id),
+      remove: () => deleteProject.mutate(p.id),
+    })),
+    ...(trash.data?.files ?? []).map((f: FileInfo) => ({
+      id: f.id,
+      name: f.name,
+      kind: 'File',
+      restore: () => restoreFile.mutate(f.id),
+      remove: () => deleteFile.mutate(f.id),
+    })),
+  ]
+  return (
+    <>
+      <Header title="Trash" />
+      {trash.error && <ErrorText error={trash.error} />}
+      {rows.length === 0 && !trash.isPending ? (
+        <p className="p-6 text-sm text-slate-500">The trash is empty.</p>
+      ) : (
+        <ul aria-label="Trash" className="divide-y divide-slate-200 p-6">
+          {rows.map((r) => (
+            <li key={r.id} className="flex items-center gap-3 py-2 text-sm">
+              <span className="w-14 text-xs text-slate-500">{r.kind}</span>
+              <span className="min-w-0 flex-1 truncate">{r.name}</span>
+              <button type="button" className={smallButton} onClick={r.restore}>
+                Restore
+              </button>
+              <ConfirmButton label={`Delete ${r.name} forever`} onConfirm={r.remove}>
+                Delete forever
+              </ConfirmButton>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  )
+}
+
+const smallButton = 'rounded border border-slate-300 px-2 py-1 text-xs text-slate-700 hover:bg-slate-100'
+
+function FileGrid({ files, error, empty }: { files: FileInfo[] | undefined; error: unknown; empty: string }) {
+  if (error) return <ErrorText error={error} />
+  if (!files) return <p className="p-6 text-sm text-slate-500">Loading…</p>
+  if (files.length === 0) return <p className="p-6 text-sm text-slate-500">{empty}</p>
+  return (
+    <ul aria-label="Files" className="grid grid-cols-[repeat(auto-fill,minmax(13rem,1fr))] gap-4 p-6">
+      {files.map((f) => (
+        <FileCard key={f.id} file={f} />
+      ))}
+    </ul>
+  )
+}
+
+function FileCard({ file }: { file: FileInfo }) {
+  const { updateFile, duplicateFile, trashFile } = useFileActions()
+  const [menu, setMenu] = useState(false)
+  const [renaming, setRenaming] = useState(false)
+  const [moving, setMoving] = useState(false)
+  const canEdit = file.role === 'editor' || file.role === 'owner'
+  return (
+    <li className="relative rounded-lg border border-slate-200 bg-white hover:border-sky-500">
+      <Link to="/file/$fileId" params={{ fileId: file.id }} className="block p-3">
+        <div className="flex h-28 items-center justify-center overflow-hidden rounded bg-slate-100">
+          {file.hasThumbnail && <img src={thumbnailUrl(file)} alt="" className="max-h-full max-w-full object-contain" />}
+        </div>
+        {!renaming && <p className="mt-2 truncate text-sm font-medium">{file.name}</p>}
+        <p className="text-xs text-slate-500">Edited {relativeTime(file.editedAt ?? file.updatedAt)}</p>
+      </Link>
+      {renaming && (
+        <div className="px-3 pb-3">
+          <NameInput
+            label="File name"
+            initial={file.name}
+            onDone={(n) => {
+              setRenaming(false)
+              if (n && n !== file.name) updateFile.mutate({ fileId: file.id, name: n })
+            }}
+          />
+        </div>
+      )}
+      {moving && <MoveFile file={file} onDone={() => setMoving(false)} />}
+      {canEdit && (
+        <button
+          type="button"
+          aria-label={`Actions for ${file.name}`}
+          aria-expanded={menu}
+          className="absolute right-2 top-2 rounded bg-white/90 px-1.5 text-sm text-slate-600 shadow-sm hover:bg-white"
+          onClick={() => setMenu(!menu)}
+        >
+          ⋯
+        </button>
+      )}
+      {menu && (
+        <div role="menu" className="absolute right-2 top-9 z-10 w-40 rounded border border-slate-200 bg-white py-1 text-sm shadow-lg">
+          {(
+            [
+              ['Rename', () => setRenaming(true)],
+              ['Duplicate', () => duplicateFile.mutate(file.id)],
+              ['Move to project…', () => setMoving(true)],
+              ['Move to trash', () => trashFile.mutate(file.id)],
+            ] as Array<[string, () => void]>
+          ).map(([label, run]) => (
+            <button
+              key={label}
+              type="button"
+              role="menuitem"
+              className="block w-full px-3 py-1 text-left hover:bg-slate-100"
+              onClick={() => {
+                setMenu(false)
+                run()
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+    </li>
+  )
+}
+
+function MoveFile({ file, onDone }: { file: FileInfo; onDone: () => void }) {
+  const projects = useProjects(file.teamId)
+  const { updateFile } = useFileActions()
+  return (
+    <div className="px-3 pb-3">
+      <select
+        aria-label="Move to project"
+        className="w-full rounded border border-slate-300 px-1 py-1 text-xs"
+        value={file.projectId}
+        onChange={(e) => {
+          if (e.target.value !== file.projectId) updateFile.mutate({ fileId: file.id, projectId: e.target.value })
+          onDone()
+        }}
+        onBlur={onDone}
+      >
+        {projects.data?.map((p) => (
+          <option key={p.id} value={p.id}>
+            {p.name}
+          </option>
+        ))}
+      </select>
+    </div>
+  )
+}
+
+function NameInput({ label, initial = '', onDone }: { label: string; initial?: string; onDone: (name: string | null) => void }) {
+  const [value, setValue] = useState(initial)
+  const [done, setDone] = useState(false)
+  const finish = (name: string | null) => {
+    if (done) return
+    setDone(true)
+    onDone(name?.trim() || null)
+  }
+  return (
+    <input
+      aria-label={label}
+      autoFocus
+      value={value}
+      onChange={(e) => setValue(e.target.value)}
+      onBlur={() => finish(value)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') finish(value)
+        if (e.key === 'Escape') finish(null)
+      }}
+      className="w-full rounded border border-sky-500 px-2 py-1 text-sm focus:outline-none"
+    />
+  )
+}
+
+function ConfirmButton({ label, onConfirm, children }: { label: string; onConfirm: () => void; children: ReactNode }) {
+  const [asking, setAsking] = useState(false)
+  if (!asking)
+    return (
+      <button type="button" aria-label={label} className={`${smallButton} text-red-700`} onClick={() => setAsking(true)}>
+        {children}
+      </button>
+    )
+  return (
+    <span className="flex gap-1">
+      <button type="button" className={`${smallButton} border-red-600 bg-red-600 text-white hover:bg-red-700`} onClick={onConfirm}>
+        Confirm
+      </button>
+      <button type="button" className={smallButton} onClick={() => setAsking(false)}>
+        Cancel
+      </button>
+    </span>
+  )
+}
+
+function ErrorText({ error }: { error: unknown }) {
+  return (
+    <p role="alert" className="p-6 text-sm text-red-600">
+      {errorMessage(error)}
+    </p>
+  )
+}
+
+/** "3 minutes ago" from an ISO time. */
+function relativeTime(iso: string, now = Date.now()): string {
+  const s = Math.round((now - new Date(iso).getTime()) / 1000)
+  const rtf = new Intl.RelativeTimeFormat('en', { numeric: 'auto' })
+  if (s < 60) return rtf.format(-s, 'second')
+  if (s < 3600) return rtf.format(-Math.round(s / 60), 'minute')
+  if (s < 86400) return rtf.format(-Math.round(s / 3600), 'hour')
+  if (s < 86400 * 30) return rtf.format(-Math.round(s / 86400), 'day')
+  return new Date(iso).toLocaleDateString()
 }
