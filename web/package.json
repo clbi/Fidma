@@ -12,6 +12,7 @@
     "gen:api": "npx -y openapi-typescript@7.13.0 ../internal/apispec/openapi.yaml -o src/api/schema.gen.ts"
   },
   "dependencies": {
+    "@tanstack/react-query": "^5.108.7",
     "@tanstack/react-router": "^1.171.0",
     "clipper2-ts": "^3.0.0",
     "fractional-indexing": "^3.2.0",

@@ -6,7 +6,7 @@ import { EditorProvider } from './context.tsx'
 import { EditorCanvas } from './EditorCanvas.tsx'
 import { useEditor, useShortcuts } from './hooks.ts'
 import { LeftPanel } from './LeftPanel.tsx'
-import { openEditorFile, type FileOpener } from './open-file.ts'
+import { isServerFile, openEditorFile, type FileOpener } from './open-file.ts'
 import { RightPanel } from './RightPanel.tsx'
 import { Selection } from './selection.ts'
 import { useEditorState } from './store.ts'
@@ -60,7 +60,7 @@ function Layout({ fileId, openFile }: { fileId: string; openFile: FileOpener }) 
   const loaded = useOpenFile(fileId, openFile)
   const [selection] = useState(() => new Selection())
   // Images stay in this browser and go to the server's asset storage when the file is there.
-  const [assets] = useState(() => new FileAssets(new LocalAssetStore(), new ServerAssetStore(fileId)))
+  const [assets] = useState(() => new FileAssets(new LocalAssetStore(), isServerFile(fileId) ? new ServerAssetStore(fileId) : null))
 
   useShortcuts([
     ...tools.flatMap((tool) =>
