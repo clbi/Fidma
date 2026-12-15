@@ -23,7 +23,7 @@ export function Settings({ admin }: { admin: boolean }) {
   })
   if (!admin) return <p className="p-6 text-sm text-slate-500">Only admins can change settings.</p>
   return (
-    <section aria-label="Settings" className="max-w-3xl p-6">
+    <section aria-label="Settings" className="max-w-3xl p-4 md:p-6">
       <h1 className="mb-1 text-xl font-semibold">Settings</h1>
       <p className="mb-4 text-sm text-slate-500">Changes take effect as soon as you save. An environment variable set on the server wins over what you save here.</p>
       {settings.isPending && <p className="text-sm text-slate-500">Loading…</p>}
@@ -156,7 +156,7 @@ function FieldInput({ field, view, value, changed, onChange }: { field: Field; v
     )
   }
   return (
-    <div className="grid grid-cols-[12rem_1fr] items-start gap-3">
+    <div className="grid grid-cols-1 items-start gap-1 sm:grid-cols-[12rem_1fr] sm:gap-3">
       <label htmlFor={id} className="pt-1 text-sm">
         {field.label}
         <span className="block font-mono text-[10px] text-slate-400">{field.key}</span>

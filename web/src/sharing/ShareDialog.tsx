@@ -38,12 +38,12 @@ export function ShareDialog({ target, onClose }: { target: ShareTarget; onClose:
   }, [onClose])
   const canShare = target.role === 'editor' || target.role === 'owner'
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-slate-900/40 pt-24" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="fixed inset-0 z-50 flex items-start justify-center bg-slate-900/40 px-2 pt-4 sm:pt-24" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div
         role="dialog"
         aria-modal="true"
         aria-label={`Share ${target.name}`}
-        className="max-h-[75vh] w-[28rem] overflow-y-auto rounded-lg bg-white p-4 text-sm text-slate-800 shadow-xl"
+        className="max-h-[85dvh] w-[28rem] max-w-full overflow-y-auto sm:max-h-[75vh] rounded-lg bg-white p-4 text-sm text-slate-800 shadow-xl"
       >
         <div className="mb-3 flex items-center gap-2">
           <h2 className="min-w-0 flex-1 truncate font-semibold">Share {target.name}</h2>

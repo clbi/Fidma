@@ -30,8 +30,11 @@ export function Toolbar({
   fileId,
   sync = null,
   presence,
+  compact = false,
 }: {
   fileName: string
+  /** The phone layout: no tools here (they sit in the bar at the bottom) and short labels. */
+  compact?: boolean
   /** Shows the Present button (O-04) for this file. */
   fileId?: string
   sync?: RoomState | null
@@ -46,10 +49,10 @@ export function Toolbar({
   const [sharing, setSharing] = useState(false)
   return (
     <header className="flex h-11 shrink-0 items-center gap-3 border-b border-slate-800 bg-slate-900 px-2 text-slate-100">
-      <Link to="/" className="rounded px-2 py-1 text-sm font-semibold hover:bg-slate-800">
-        Fidma
+      <Link to="/" title="Files" className="shrink-0 rounded px-2 py-1 text-sm font-semibold hover:bg-slate-800">
+        {compact ? '←' : 'Fidma'}
       </Link>
-      <div role="toolbar" aria-label="Tools" className="flex items-center gap-0.5">
+      {!compact && <div role="toolbar" aria-label="Tools" className="flex items-center gap-0.5">
         {tools.map((tool) => (
           <button
             key={tool.id}
@@ -72,22 +75,22 @@ export function Toolbar({
         >
           Image
         </button>
-      </div>
-      <div className="flex-1 truncate text-center text-sm text-slate-300">{file?.name ?? fileName}</div>
-      <div className="flex min-w-24 items-center justify-end gap-2">
+      </div>}
+      <div className={`min-w-0 flex-1 truncate text-sm text-slate-300 ${compact ? 'text-left' : 'text-center'}`}>{file?.name ?? fileName}</div>
+      <div className={`flex items-center justify-end ${compact ? 'gap-1' : 'min-w-24 gap-2'}`}>
         {sync && (
-          <span role="status" aria-label="Sync status" className="truncate rounded px-2 py-0.5 text-xs text-slate-400">
+          <span role="status" aria-label="Sync status" className={`truncate rounded py-0.5 text-xs text-slate-400 ${compact ? 'max-w-20 px-1' : 'px-2'}`}>
             {syncLabel(sync)}
           </span>
         )}
-        {presence && <Avatars presence={presence} />}
+        {presence && !compact && <Avatars presence={presence} />}
         {sync && <NotificationBell tone="dark" navigate={(link) => router.history.push(link)} />}
         {file && (
           <button
             type="button"
             title="Share this file"
             onClick={() => setSharing(true)}
-            className="rounded border border-slate-600 px-2 py-1 text-xs font-medium text-slate-100 hover:bg-slate-800"
+            className="shrink-0 rounded border border-slate-600 px-2 py-1 text-xs font-medium text-slate-100 hover:bg-slate-800"
           >
             Share
           </button>
@@ -97,9 +100,10 @@ export function Toolbar({
             to="/present/$fileId"
             params={{ fileId }}
             title="Present the prototype"
-            className="rounded bg-sky-600 px-2 py-1 text-xs font-medium text-white hover:bg-sky-500"
+            aria-label="Present"
+            className="shrink-0 rounded bg-sky-600 px-2 py-1 text-xs font-medium text-white hover:bg-sky-500"
           >
-            ▶ Present
+            {compact ? '▶' : '▶ Present'}
           </Link>
         )}
       </div>

@@ -6,6 +6,9 @@
  *   event with ctrlKey in Chrome, Edge and Firefox; Safari sends gesture
  *   events, handled too.
  * - Space+drag and middle-button drag pan.
+ * - Two fingers on a touch screen pinch to zoom and drag to pan. One finger
+ *   is left to the editor's tools; when a second finger lands, the first
+ *   finger's gesture is cancelled (a pointercancel is sent for it).
  *
  * Keyboard zoom shortcuts (Shift+1, Shift+0, +, -) belong to the editor's
  * shortcut registry (E-01); they call the Viewport methods directly.
@@ -40,12 +43,26 @@ interface GestureEvent extends UIEvent {
   clientY: number
 }
 
+/** A pointercancel for a touch pointer; a MouseEvent stands in where there is no PointerEvent (jsdom). */
+function pointerCancel(pointerId: number): Event {
+  if (typeof PointerEvent === 'function') return new PointerEvent('pointercancel', { pointerId, pointerType: 'touch', bubbles: true })
+  const e = new MouseEvent('pointercancel', { bubbles: true })
+  Object.defineProperties(e, { pointerId: { value: pointerId }, pointerType: { value: 'touch' } })
+  return e
+}
+
 /** Attaches input handlers to the element that hosts the canvas. Returns a function that removes them. */
 export function attachViewportInput(element: HTMLElement, viewport: Viewport, options: ViewportInputOptions = {}): () => void {
   const zoomSpeed = options.zoomSpeed ?? 0.01
   let spaceDown = false
   let drag: { pointerId: number; x: number; y: number } | null = null
   let gestureScale = 1
+  // Touch points on the element, and the two-finger gesture built from them.
+  const touches = new Map<number, { x: number; y: number }>()
+  // Touch pointers the two-finger gesture took over; their events stay away from the tools until they lift.
+  const owned = new Set<number>()
+  let pinch: { distance: number; center: { x: number; y: number } } | null = null
+  let cancelling = false
 
   const local = (clientX: number, clientY: number) => {
     const r = element.getBoundingClientRect()
@@ -86,7 +103,63 @@ export function attachViewportInput(element: HTMLElement, viewport: Viewport, op
     }
   }
 
+  const pinchState = () => {
+    const [a, b] = [...touches.values()]
+    return { distance: Math.hypot(a.x - b.x, a.y - b.y), center: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } }
+  }
+
+  const onTouchDown = (e: PointerEvent) => {
+    touches.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    if (touches.size < 2 && owned.size === 0) return false
+    e.preventDefault()
+    e.stopImmediatePropagation()
+    if (owned.size === 0) {
+      // The first finger went to the tools: end its gesture there.
+      for (const id of touches.keys()) {
+        if (id === e.pointerId) continue
+        cancelling = true
+        try {
+          element.dispatchEvent(pointerCancel(id))
+        } finally {
+          cancelling = false
+        }
+        owned.add(id)
+      }
+    }
+    owned.add(e.pointerId)
+    try {
+      element.setPointerCapture?.(e.pointerId)
+    } catch {
+      // Not an active pointer (synthetic events): nothing to capture.
+    }
+    pinch = touches.size >= 2 ? pinchState() : null
+    return true
+  }
+  const onTouchMove = (e: PointerEvent) => {
+    if (!touches.has(e.pointerId)) return false
+    touches.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    if (!owned.has(e.pointerId)) return false
+    e.stopImmediatePropagation()
+    if (touches.size < 2) return true
+    const next = pinchState()
+    if (pinch) {
+      viewport.panBy(next.center.x - pinch.center.x, next.center.y - pinch.center.y)
+      if (pinch.distance > 0 && next.distance > 0) viewport.zoomBy(next.distance / pinch.distance, local(next.center.x, next.center.y))
+    }
+    pinch = next
+    return true
+  }
+  const onTouchUp = (e: PointerEvent) => {
+    touches.delete(e.pointerId)
+    if (!owned.delete(e.pointerId)) return false
+    e.stopImmediatePropagation()
+    // The fingers left keep panning and zooming from where they are.
+    pinch = touches.size >= 2 ? pinchState() : null
+    return true
+  }
+
   const onPointerDown = (e: PointerEvent) => {
+    if (e.pointerType === 'touch' && onTouchDown(e)) return
     if (!(spaceDown && e.button === 0) && e.button !== 1) return
     e.preventDefault()
     // Stop the editor's tools from seeing this drag.
@@ -96,6 +169,7 @@ export function attachViewportInput(element: HTMLElement, viewport: Viewport, op
     if (e.button === 1) options.onPanningChange?.(true)
   }
   const onPointerMove = (e: PointerEvent) => {
+    if (e.pointerType === 'touch' && onTouchMove(e)) return
     if (!drag || e.pointerId !== drag.pointerId) return
     e.stopImmediatePropagation()
     viewport.panBy(e.clientX - drag.x, e.clientY - drag.y)
@@ -103,6 +177,8 @@ export function attachViewportInput(element: HTMLElement, viewport: Viewport, op
     drag.y = e.clientY
   }
   const onPointerUp = (e: PointerEvent) => {
+    if (cancelling) return
+    if (e.pointerType === 'touch' && onTouchUp(e)) return
     if (!drag || e.pointerId !== drag.pointerId) return
     e.stopImmediatePropagation()
     drag = null
@@ -117,6 +193,8 @@ export function attachViewportInput(element: HTMLElement, viewport: Viewport, op
   }
   const onGestureChange = (e: Event) => {
     e.preventDefault()
+    // iOS sends these for touch pinches too; the pointer events above handle those.
+    if (touches.size >= 2) return
     const g = e as GestureEvent
     viewport.zoomBy(g.scale / gestureScale, local(g.clientX, g.clientY))
     gestureScale = g.scale

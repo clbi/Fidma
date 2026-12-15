@@ -14,12 +14,14 @@ function setup() {
   return { el, v }
 }
 
-function pointer(type: string, init: { button?: number; clientX: number; clientY: number }) {
+function pointer(type: string, init: { button?: number; clientX: number; clientY: number }, id = 1, pointerType = 'mouse') {
   // jsdom has no PointerEvent; a MouseEvent with pointerId is enough for the handlers.
   const e = new MouseEvent(type, { bubbles: true, cancelable: true, ...init })
-  Object.defineProperty(e, 'pointerId', { value: 1 })
+  Object.defineProperties(e, { pointerId: { value: id }, pointerType: { value: pointerType } })
   return e
 }
+
+const touch = (type: string, id: number, clientX: number, clientY: number) => pointer(type, { button: 0, clientX, clientY }, id, 'touch')
 
 describe('viewport input', () => {
   it('converts wheel deltas', () => {
@@ -53,5 +55,38 @@ describe('viewport input', () => {
     el.dispatchEvent(pointer('pointerdown', { button: 0, clientX: 0, clientY: 0 }))
     el.dispatchEvent(pointer('pointermove', { clientX: 10, clientY: 10 }))
     expect(v.state.x).toBe(-60)
+  })
+
+  it('pinches to zoom and pans with two fingers, cancelling the first finger for the tools', () => {
+    const { el, v } = setup()
+    const seen: string[] = []
+    el.addEventListener('pointerdown', (e) => seen.push(`down ${(e as PointerEvent).pointerId}`))
+    el.addEventListener('pointermove', (e) => seen.push(`move ${(e as PointerEvent).pointerId}`))
+    el.addEventListener('pointercancel', (e) => seen.push(`cancel ${(e as PointerEvent).pointerId}`))
+    el.addEventListener('pointerup', (e) => seen.push(`up ${(e as PointerEvent).pointerId}`))
+
+    el.dispatchEvent(touch('pointerdown', 1, 100, 100))
+    el.dispatchEvent(touch('pointermove', 1, 102, 100))
+    el.dispatchEvent(touch('pointerdown', 2, 202, 100))
+    // Spread the fingers to twice the distance around the same center: zoom 2 at (152, 100).
+    el.dispatchEvent(touch('pointermove', 1, 52, 100))
+    el.dispatchEvent(touch('pointermove', 2, 252, 100))
+    expect(v.zoom).toBeCloseTo(2)
+    const centerBefore = v.screenToWorld({ x: 152, y: 100 })
+    // Move both fingers right by 20: pan.
+    el.dispatchEvent(touch('pointermove', 1, 72, 100))
+    el.dispatchEvent(touch('pointermove', 2, 272, 100))
+    const centerAfter = v.screenToWorld({ x: 172, y: 100 })
+    expect(centerAfter.x).toBeCloseTo(centerBefore.x)
+    el.dispatchEvent(touch('pointerup', 2, 270, 100))
+    el.dispatchEvent(touch('pointermove', 1, 90, 100))
+    el.dispatchEvent(touch('pointerup', 1, 90, 100))
+
+    // The tools saw the first finger go down and move, then a cancel, and nothing more.
+    expect(seen).toEqual(['down 1', 'move 1', 'cancel 1'])
+
+    // A single finger afterwards goes to the tools again.
+    el.dispatchEvent(touch('pointerdown', 3, 10, 10))
+    expect(seen.at(-1)).toBe('down 3')
   })
 })

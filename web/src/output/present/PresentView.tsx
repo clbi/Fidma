@@ -74,12 +74,12 @@ function ShareButton({ fileId, frameId }: { fileId: string; frameId: NodeId }) {
     setLink(presentShareUrl(res.data.url, frameId))
   }
   return (
-    <div className="relative">
+    <div className="relative shrink-0">
       <button type="button" className="rounded bg-sky-600 px-3 py-1 text-xs font-medium text-white hover:bg-sky-500" onClick={() => void create()}>
         Share prototype
       </button>
       {(link || error) && (
-        <div role="dialog" aria-label="Share prototype" className="absolute right-0 top-9 z-10 w-80 rounded-md bg-white p-3 text-xs text-slate-700 shadow-lg">
+        <div role="dialog" aria-label="Share prototype" className="fixed right-2 top-12 z-10 w-80 max-w-[calc(100vw-1rem)] rounded-md bg-white p-3 text-xs text-slate-700 shadow-lg">
           {error ? (
             <p role="alert" className="text-red-600">
               {error}
@@ -107,10 +107,15 @@ function ShareButton({ fileId, frameId }: { fileId: string; frameId: NodeId }) {
   )
 }
 
+/** How far a finger may move and still tap, and how far it must move sideways to change screens, in CSS pixels. */
+const TAP_SLOP = 10
+const SWIPE_DISTANCE = 60
+
 function Player({ fileId, file, scene, player }: { fileId: string; file: FileDoc; scene: Scene; player: PrototypePlayer }) {
   const host = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const presenterRef = useRef<Presenter | null>(null)
+  const swipe = useRef<{ id: number; x: number; y: number; lastY: number } | null>(null)
   const view = usePlayerView(player)
   const navigate = useNavigate()
   const [assets] = useState(() => new FileAssets(new LocalAssetStore(), isServerFile(fileId) ? new ServerAssetStore(fileId) : null))
@@ -183,13 +188,13 @@ function Player({ fileId, file, scene, player }: { fileId: string; file: FileDoc
   const current = scene.get(view.frameId)
 
   return (
-    <div className="flex h-screen flex-col bg-[#1e1e1e] text-slate-200">
-      <header className="flex h-11 shrink-0 items-center gap-2 border-b border-black/40 px-3 text-xs">
-        <Link to="/file/$fileId" params={{ fileId }} className="rounded px-2 py-1 hover:bg-white/10">
+    <div className="flex h-dvh flex-col bg-[#1e1e1e] text-slate-200">
+      <header className="flex h-11 shrink-0 items-center gap-1 overflow-x-auto border-b border-black/40 px-2 text-xs sm:gap-2 sm:px-3">
+        <Link to="/file/$fileId" params={{ fileId }} className="shrink-0 rounded px-2 py-1 hover:bg-white/10">
           ← Editor
         </Link>
         {flows.length > 1 && (
-          <select aria-label="Flow" className="rounded bg-white/10 px-2 py-1" value="" onChange={(e) => player.restart(e.target.value)}>
+          <select aria-label="Flow" className="max-w-32 shrink-0 rounded bg-white/10 px-2 py-1" value="" onChange={(e) => player.restart(e.target.value)}>
             <option value="" disabled>
               Flows
             </option>
@@ -200,27 +205,27 @@ function Player({ fileId, file, scene, player }: { fileId: string; file: FileDoc
             ))}
           </select>
         )}
-        <select aria-label="Screen" className="rounded bg-white/10 px-2 py-1" value={view.frameId} onChange={(e) => player.goTo(e.target.value)}>
+        <select aria-label="Screen" className="max-w-32 shrink-0 rounded bg-white/10 px-2 py-1 sm:max-w-none" value={view.frameId} onChange={(e) => player.goTo(e.target.value)}>
           {screens.map((id) => (
             <option key={id} value={id}>
               {scene.get(id)?.name || 'Frame'}
             </option>
           ))}
         </select>
-        <div className="flex-1 truncate text-center text-slate-400">{current?.name}</div>
-        <button type="button" title="Back (←)" className="rounded px-2 py-1 hover:bg-white/10 disabled:opacity-40" disabled={!player.canGoBack && view.overlays.length === 0} onClick={() => player.back()}>
+        <div className="min-w-0 flex-1 truncate text-center text-slate-400 max-sm:invisible">{current?.name}</div>
+        <button type="button" title="Back (←)" className="shrink-0 rounded px-2 py-1 hover:bg-white/10 disabled:opacity-40" disabled={!player.canGoBack && view.overlays.length === 0} onClick={() => player.back()}>
           Back
         </button>
-        <button type="button" title="Restart (R)" className="rounded px-2 py-1 hover:bg-white/10" onClick={() => player.restart()}>
+        <button type="button" title="Restart (R)" className="shrink-0 rounded px-2 py-1 hover:bg-white/10" onClick={() => player.restart()}>
           Restart
         </button>
-        <button type="button" title="Show hotspots (H)" className="rounded px-2 py-1 hover:bg-white/10" onClick={() => presenterRef.current?.flashHotspots()}>
+        <button type="button" title="Show hotspots (H)" className="shrink-0 rounded px-2 py-1 hover:bg-white/10" onClick={() => presenterRef.current?.flashHotspots()}>
           Hotspots
         </button>
         <button
           type="button"
           title="Full screen"
-          className="rounded px-2 py-1 hover:bg-white/10"
+          className="shrink-0 rounded px-2 py-1 hover:bg-white/10"
           onClick={() => void (document.fullscreenElement ? document.exitFullscreen() : host.current?.requestFullscreen?.())}
         >
           Full screen
@@ -231,15 +236,44 @@ function Player({ fileId, file, scene, player }: { fileId: string; file: FileDoc
         <canvas
           ref={canvasRef}
           data-testid="present-canvas"
-          className="absolute inset-0 h-full w-full"
+          className="absolute inset-0 h-full w-full touch-none"
           onPointerDown={(e) => {
             const p = point(e)
+            // A finger taps, swipes between screens or scrolls; see onPointerUp.
+            if (e.pointerType === 'touch') {
+              swipe.current = { id: e.pointerId, x: e.clientX, y: e.clientY, lastY: e.clientY }
+              return
+            }
             presenterRef.current?.click(p.x, p.y)
           }}
           onPointerMove={(e) => {
+            const s = swipe.current
+            if (s && s.id === e.pointerId) {
+              // Vertical drags scroll frames that scroll.
+              if (Math.abs(e.clientY - s.y) > Math.abs(e.clientX - s.x)) presenterRef.current?.scroll(s.lastY - e.clientY)
+              s.lastY = e.clientY
+              return
+            }
             const p = point(e)
             presenterRef.current?.move(p.x, p.y)
           }}
+          onPointerUp={(e) => {
+            const s = swipe.current
+            if (!s || s.id !== e.pointerId) return
+            swipe.current = null
+            const dx = e.clientX - s.x
+            const dy = e.clientY - s.y
+            if (Math.hypot(dx, dy) < TAP_SLOP) {
+              const p = point(e)
+              presenterRef.current?.click(p.x, p.y)
+            } else if (Math.abs(dx) > SWIPE_DISTANCE && Math.abs(dx) > Math.abs(dy) * 2) {
+              const list = player.screens()
+              const i = list.indexOf(player.view.frameId)
+              if (dx > 0) player.back()
+              else if (i >= 0 && i < list.length - 1) player.goTo(list[i + 1])
+            }
+          }}
+          onPointerCancel={() => (swipe.current = null)}
           onWheel={(e) => presenterRef.current?.scroll(e.deltaY)}
         />
       </div>
@@ -258,7 +292,7 @@ export function PresentView({ fileId, startId, openFile = openEditorFile }: { fi
     const message =
       opened.status === 'loading' ? 'Opening prototype…' : opened.status === 'error' ? `Could not open the file: ${opened.message}` : 'This page has no frames to present.'
     return (
-      <main className="flex h-screen flex-col items-center justify-center gap-3 bg-[#1e1e1e] text-sm text-slate-300">
+      <main className="flex h-dvh flex-col items-center justify-center gap-3 bg-[#1e1e1e] text-sm text-slate-300">
         <p role="status">{message}</p>
         <Link to="/file/$fileId" params={{ fileId }} className="text-sky-400 hover:underline">
           Back to the editor

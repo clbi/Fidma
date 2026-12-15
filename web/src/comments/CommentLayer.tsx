@@ -59,11 +59,15 @@ export function CommentLayer({ store, canvas, active, me }: CommentLayerProps) {
     .filter((t) => t.anchor.pageId === page && (active || t.id === state.open))
     .sort((a, b) => (a.number ?? 0) - (b.number ?? 0))
   const screenOf = (anchor: Parameters<typeof pinPoint>[1]) => viewport.worldToScreen(pinPoint(engine.scene, anchor))
-  const popoverAt = (p: { x: number; y: number }) => ({
-    left: Math.max(8, Math.min(p.x + 20, viewport.width - POPOVER_WIDTH - 8)),
-    top: Math.max(8, Math.min(p.y - 12, viewport.height - 200)),
-    width: POPOVER_WIDTH,
-  })
+  const popoverAt = (p: { x: number; y: number }) => {
+    // Narrow canvases (phones) get a popover that fits.
+    const width = Math.min(POPOVER_WIDTH, Math.max(0, viewport.width - 16))
+    return {
+      left: Math.max(8, Math.min(p.x + 20, viewport.width - width - 8)),
+      top: Math.max(8, Math.min(p.y - 12, viewport.height - 200)),
+      width,
+    }
+  }
   const open = threads.find((t) => t.id === state.open) ?? null
   const draft = state.draft && state.draft.pageId === page ? state.draft : null
 
