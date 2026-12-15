@@ -33,6 +33,7 @@ import (
 	"github.com/clbi/fidma/internal/db"
 	"github.com/clbi/fidma/internal/room"
 	"github.com/clbi/fidma/internal/server"
+	"github.com/clbi/fidma/internal/versions"
 	"github.com/clbi/fidma/internal/web"
 	"github.com/clbi/fidma/internal/workspace"
 )
@@ -150,6 +151,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready chan<
 	}
 	backups.Background = ctx
 	backups.Register(handler)
+	versions.New(pool, log).Register(handler)
 	go housekeeping(ctx, log, authSvc.Cleanup, assetSvc.Cleanup)
 	go backups.Schedule(ctx)
 	srv := &http.Server{
@@ -192,7 +194,9 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready chan<
 // roomHandler serves file rooms, with their logs in Postgres. Joining needs
 // at least the viewer role on the file; editors and owners may write.
 func roomHandler(cfg config.Config, log *slog.Logger, pool *pgxpool.Pool) http.Handler {
-	hub := room.NewHub(room.NewPGStore(pool), log)
+	store := room.NewPGStore(pool)
+	store.Log = log
+	hub := room.NewHub(store, log)
 	var origins []string
 	if u, err := url.Parse(cfg.BaseURL); err == nil && u.Host != "" {
 		origins = append(origins, u.Host)

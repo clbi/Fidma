@@ -6,8 +6,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/clbi/fidma/internal/db/dbq"
@@ -146,4 +149,96 @@ func TestRestartLosesNothing(t *testing.T) {
 		t.Fatalf("replayed update %d %q", u.Seq, u.Data)
 	}
 	b.expect(MsgSynced)
+}
+
+func countCheckpoints(t *testing.T, pool *pgxpool.Pool, id string) int {
+	t.Helper()
+	var n int
+	if err := pool.QueryRow(context.Background(), "SELECT count(*) FROM file_snapshots WHERE file_id = $1 AND kind = 'checkpoint'", id).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func waitFor(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !ok() {
+		if time.Now().After(deadline) {
+			t.Fatal("timed out waiting for " + what)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestCheckpointWhenRoomCloses(t *testing.T) {
+	pool := testdb.New(t)
+	id := newFile(t, pool)
+	store := NewPGStore(pool)
+	ctx := context.Background()
+	_ = store.Append(ctx, id, Update{Seq: 1, Data: []byte("a")}, "")
+	if countCheckpoints(t, pool, id) != 0 {
+		t.Fatal("checkpoint on the first edit")
+	}
+	store.RoomClosed(id)
+	waitFor(t, "checkpoint", func() bool { return countCheckpoints(t, pool, id) == 1 })
+
+	// Nothing changed: no second checkpoint.
+	store.RoomClosed(id)
+	time.Sleep(100 * time.Millisecond)
+	if n := countCheckpoints(t, pool, id); n != 1 {
+		t.Fatalf("%d checkpoints after closing an unchanged file", n)
+	}
+
+	v, err := dbq.New(pool).LastCheckpoint(ctx, uuid.MustParse(id))
+	if err != nil || v.UpToSeq != 1 {
+		t.Fatalf("last checkpoint %+v %v", v, err)
+	}
+}
+
+func TestCheckpointWhileEditing(t *testing.T) {
+	pool := testdb.New(t)
+	id := newFile(t, pool)
+	now := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
+	var mu sync.Mutex
+	store := NewPGStore(pool)
+	store.CheckpointEvery = time.Minute
+	store.Now = func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
+	ctx := context.Background()
+	_ = store.Append(ctx, id, Update{Seq: 1, Data: []byte("a")}, "")
+	mu.Lock()
+	now = now.Add(30 * time.Second)
+	mu.Unlock()
+	_ = store.Append(ctx, id, Update{Seq: 2, Data: []byte("b")}, "")
+	time.Sleep(50 * time.Millisecond)
+	if countCheckpoints(t, pool, id) != 0 {
+		t.Fatal("checkpoint before the interval")
+	}
+	mu.Lock()
+	now = now.Add(time.Minute)
+	mu.Unlock()
+	_ = store.Append(ctx, id, Update{Seq: 3, Data: []byte("c")}, "")
+	waitFor(t, "checkpoint", func() bool { return countCheckpoints(t, pool, id) == 1 })
+
+	// The bundle holds the log as it was: a compaction does not change it.
+	if err := store.Compact(ctx, id, 3, []byte("ABC")); err != nil {
+		t.Fatal(err)
+	}
+	var data []byte
+	_ = pool.QueryRow(ctx, "SELECT data FROM file_snapshots WHERE file_id = $1 AND kind = 'checkpoint'", id).Scan(&data)
+	parts, err := DecodeBundle(data)
+	if err != nil || len(parts) != 3 || string(parts[2]) != "c" {
+		t.Fatalf("checkpoint bundle %q %v", parts, err)
+	}
+}
+
+func TestBundleRoundTrip(t *testing.T) {
+	b := EncodeBundle([]byte("x"), nil, []byte("yz"))
+	parts, err := DecodeBundle(b)
+	if err != nil || len(parts) != 3 || string(parts[0]) != "x" || len(parts[1]) != 0 || string(parts[2]) != "yz" {
+		t.Fatalf("%q %v", parts, err)
+	}
+	if _, err := DecodeBundle(b[:len(b)-1]); err == nil {
+		t.Fatal("truncated bundle decoded")
+	}
 }
