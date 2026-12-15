@@ -97,10 +97,18 @@ export class SelectTool implements CanvasTool {
     }
 
     const hit = this.hitNode(p.world)
-    if (p.clicks >= 2 && hit && this.ctx.editText && scene.get(hit)?.type === 'text' && (selection.has(hit) || this.pickTarget(hit) === hit)) {
-      this.state = { kind: 'idle' }
-      this.ctx.editText(hit, p.world)
-      return
+    if (p.clicks >= 2 && hit && (selection.has(hit) || this.pickTarget(hit) === hit)) {
+      const type = scene.get(hit)?.type
+      if (type === 'text' && this.ctx.editText) {
+        this.state = { kind: 'idle' }
+        this.ctx.editText(hit, p.world)
+        return
+      }
+      if (type === 'vector' && this.ctx.editVector) {
+        this.state = { kind: 'idle' }
+        this.ctx.editVector(hit)
+        return
+      }
     }
     if (p.clicks >= 2 && hit) {
       const deeper = this.deeperTarget(hit)
