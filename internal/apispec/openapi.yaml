@@ -1505,6 +1505,10 @@ components:
         version: { type: string }
         commit: { type: string }
         buildTime: { type: string }
+        startedAt:
+          type: string
+          format: date-time
+          description: When this server process started, which is when the running version was deployed
 
     AuthConfig:
       type: object

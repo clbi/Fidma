@@ -22,6 +22,14 @@ describe('file browser', () => {
     expect(api.requests).toContain('POST /auth/login')
   })
 
+  test('shows the running version and when it was deployed', async () => {
+    renderAt('/')
+    const box = await screen.findByLabelText('Running version')
+    expect(within(box).getByRole('link', { name: 'abc1234' })).toHaveAttribute('href', 'https://github.com/clbi/Fidma/commit/abc1234def5678')
+    expect(box).toHaveTextContent('Built')
+    expect(box).toHaveTextContent('Deployed')
+  })
+
   test('recent files, teams and projects', async () => {
     renderAt('/')
     expect(await screen.findByText('Home page')).toBeInTheDocument()

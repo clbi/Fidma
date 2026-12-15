@@ -50,6 +50,7 @@ export function fakeApi(opts: { signedIn?: boolean } = {}): FakeApi {
     const m = (re: RegExp) => path.match(re)
     let g: RegExpMatchArray | null
     if (path === '/me') return state.me ? json(state.me) : json({ error: { code: 'unauthorized', message: 'sign in', requestId: 'r' } }, 401)
+    if (path === '/meta') return json({ name: 'Fidma', version: 'abc1234', commit: 'abc1234def5678', buildTime: '2026-12-15T18:00:00Z', startedAt: '2026-12-15T18:10:00Z' })
     if (path === '/auth/config') return json({ localAccounts: true, providers: [] })
     if (path === '/auth/login' && req.method === 'POST') {
       if (body.password !== 'secret') return json({ error: { code: 'unauthorized', message: 'Wrong email or password', requestId: 'r' } }, 401)
