@@ -799,6 +799,75 @@ export interface paths {
         patch: operations["editComment"];
         trace?: never;
     };
+    "/libraries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Published libraries the caller can use (viewers of the library file)
+         * @description A file can publish its components, styles and variables as a
+         *     library (S-06). Another file enables a library by copying its
+         *     published content into the document (a `LibrarySnapshot`, see
+         *     web/src/doc/schema.ts), so instances and styles from it render
+         *     offline. Clients compare `version` with the snapshot they hold to
+         *     offer updates.
+         */
+        get: operations["listLibraries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/libraries/{fileId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                fileId: components["parameters"]["FileId"];
+            };
+            cookie?: never;
+        };
+        /** The published content of a library (viewers of the library file) */
+        get: operations["getLibrary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/files/{fileId}/library": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                fileId: components["parameters"]["FileId"];
+            };
+            cookie?: never;
+        };
+        /** What this file has published, if anything (viewers) */
+        get: operations["getFileLibrary"];
+        /**
+         * Publish (or publish again) the file as a library (editors)
+         * @description The client sends what it publishes; the server stores it as given
+         *     and increases the version by one.
+         */
+        put: operations["publishLibrary"];
+        post?: never;
+        /** Stop publishing the file as a library (editors); files that use it keep their copy */
+        delete: operations["unpublishLibrary"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/notifications": {
         parameters: {
             query?: never;
@@ -1226,6 +1295,53 @@ export interface components {
         };
         UpdateNotificationSettingsRequest: {
             email: boolean;
+        };
+        LibrarySummary: {
+            /** Format: uuid */
+            fileId: string;
+            /** @description The library file's name */
+            name: string;
+            description?: string;
+            /**
+             * Format: int64
+             * @description Increases by one with every publish
+             */
+            version: number;
+            /** Format: date-time */
+            publishedAt: string;
+            publishedByName: string;
+            /** @description Published components and component sets */
+            components: number;
+            styles: number;
+            variables: number;
+        };
+        Library: components["schemas"]["LibrarySummary"] & {
+            content: components["schemas"]["LibraryContent"];
+        };
+        /**
+         * @description What the library publishes, as the client wrote it: the fields
+         *     `nodes`, `styles`, `variables` and `variableCollections` of a
+         *     `LibrarySnapshot` (web/src/doc/schema.ts). The server only counts
+         *     components, styles and variables in it.
+         */
+        LibraryContent: {
+            nodes: {
+                [key: string]: unknown;
+            }[];
+            styles: {
+                [key: string]: unknown;
+            }[];
+            variables: {
+                [key: string]: unknown;
+            }[];
+            variableCollections: {
+                [key: string]: unknown;
+            }[];
+        };
+        PublishLibraryRequest: {
+            /** @description What changed, shown to people who update */
+            description?: string;
+            content: components["schemas"]["LibraryContent"];
         };
         FileVersion: {
             /** Format: int64 */
@@ -2873,6 +2989,133 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listLibraries: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK, by name */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibrarySummary"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    getLibrary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                fileId: components["parameters"]["FileId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Library"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getFileLibrary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                fileId: components["parameters"]["FileId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibrarySummary"];
+                };
+            };
+            /** @description The file does not exist, the caller cannot see it, or it is not published */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    publishLibrary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                fileId: components["parameters"]["FileId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublishLibraryRequest"];
+            };
+        };
+        responses: {
+            /** @description Published */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibrarySummary"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            413: components["responses"]["TooLarge"];
+        };
+    };
+    unpublishLibrary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                fileId: components["parameters"]["FileId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Unpublished */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
         };
