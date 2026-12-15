@@ -20,7 +20,7 @@ function setup(admin: boolean, fetch: (req: Request) => Promise<Response>, meId 
   )
 }
 
-const claes = { id: '00000000-0000-0000-0000-000000000001', email: 'a@b.se', name: 'Admin', avatarUrl: '' }
+const claes = { id: '00000000-0000-0000-0000-000000000001', email: 'a@b.se', name: 'Boss', avatarUrl: '' }
 
 describe('People', () => {
   test('an admin invites someone and gets the setup link', async () => {
@@ -77,6 +77,26 @@ describe('People', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Yes, remove' }))
     await waitFor(() => expect(screen.queryByText('kim@b.se')).toBeNull())
     expect(calls).toContain(`DELETE /api/v1/users/${kim.id}`)
+  })
+
+  test('an admin makes someone an admin and takes it away', async () => {
+    let kim = { id: '00000000-0000-0000-0000-000000000002', email: 'kim@b.se', name: 'Kim', avatarUrl: '', admin: false }
+    const bodies: unknown[] = []
+    setup(true, async (req) => {
+      if (req.method === 'PATCH') {
+        const body = (await req.json()) as { admin: boolean }
+        bodies.push(body)
+        kim = { ...kim, admin: body.admin }
+        return json(kim)
+      }
+      return json([{ ...claes, admin: true }, kim])
+    })
+    fireEvent.click(await screen.findByRole('button', { name: 'Make admin' }))
+    expect(await screen.findByRole('button', { name: 'Remove admin' })).toBeTruthy()
+    expect(screen.getAllByText('Admin', { selector: 'li span' })).toHaveLength(2)
+    fireEvent.click(screen.getByRole('button', { name: 'Remove admin' }))
+    expect(await screen.findByRole('button', { name: 'Make admin' })).toBeTruthy()
+    expect(bodies).toEqual([{ admin: true }, { admin: false }])
   })
 
   test('others see the list but no invite form', async () => {

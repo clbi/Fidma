@@ -127,6 +127,7 @@ func (s *Service) Register(r Router) {
 	r.HandleAPI("POST /api/v1/users", s.handleInvite)
 	r.HandleAPI("POST /api/v1/users/{userId}/password-reset", s.handleResetPassword)
 	r.HandleAPI("DELETE /api/v1/users/{userId}", s.handleDeleteUser)
+	r.HandleAPI("PATCH /api/v1/users/{userId}", s.handleUpdateUser)
 	r.Handle("GET /auth/login/{provider}", http.HandlerFunc(s.handleOIDCLogin))
 	r.Handle("GET /auth/callback/{provider}", http.HandlerFunc(s.handleOIDCCallback))
 	if s.devMode {

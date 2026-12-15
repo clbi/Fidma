@@ -241,11 +241,68 @@ func (s *Service) handleListUsers(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, r, "list users", err)
 		return
 	}
-	out := make([]userJSON, len(users))
+	out := make([]meJSON, len(users))
 	for i, u := range users {
-		out[i] = toUser(u)
+		out[i] = toMe(u)
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)
+}
+
+// handleUpdateUser makes a person an admin or takes admin away.
+func (s *Service) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
+	p, ok := RequireAdmin(w, r)
+	if !ok {
+		return
+	}
+	u, ok := s.targetUser(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		Admin *bool `json:"admin"`
+	}
+	if !httpx.DecodeJSON(w, r, &body) {
+		return
+	}
+	if body.Admin == nil {
+		httpx.WriteInvalid(w, r, "admin", "admin is required")
+		return
+	}
+	if u.ID == p.User.ID && !*body.Admin {
+		httpx.WriteError(w, r, http.StatusBadRequest, httpx.CodeBadRequest, "you cannot take admin away from yourself")
+		return
+	}
+	ctx := r.Context()
+	err := db.WithTx(ctx, s.pool, func(tx pgx.Tx) error {
+		q := dbq.New(tx)
+		if u.IsAdmin == *body.Admin {
+			return nil
+		}
+		if !*body.Admin {
+			n, err := q.CountAdmins(ctx)
+			if err != nil {
+				return err
+			}
+			if n <= 1 {
+				return errLastAdmin
+			}
+		}
+		if err := q.SetUserAdmin(ctx, dbq.SetUserAdminParams{ID: u.ID, IsAdmin: *body.Admin}); err != nil {
+			return err
+		}
+		return audit.Record(ctx, tx, r, audit.Entry{Actor: p.User.ID, Action: "user.admin", TargetType: "user", TargetID: u.ID.String(),
+			Details: map[string]any{"email": u.Email, "admin": *body.Admin}})
+	})
+	if errors.Is(err, errLastAdmin) {
+		httpx.WriteError(w, r, http.StatusBadRequest, httpx.CodeBadRequest, "the last admin stays an admin")
+		return
+	}
+	if err != nil {
+		s.internal(w, r, "update user", err)
+		return
+	}
+	u.IsAdmin = *body.Admin
+	httpx.WriteJSON(w, http.StatusOK, toMe(u))
 }
 
 // handleInvite creates a local account and returns a one-time link where

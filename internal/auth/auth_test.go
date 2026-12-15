@@ -228,6 +228,23 @@ func TestResetAndRemoveUsers(t *testing.T) {
 		t.Fatalf("set password from reset link: %d", code)
 	}
 
+	// Admin role: only admins change it, not on themselves.
+	if code, _ := fresh.do("PATCH", "/api/v1/users/"+adaID, map[string]any{"admin": true}); code != 403 {
+		t.Fatalf("member makes admin: %d", code)
+	}
+	if code, _ := admin.do("PATCH", "/api/v1/users/"+me["id"].(string), map[string]any{"admin": false}); code != 400 {
+		t.Fatalf("admin away from self: %d", code)
+	}
+	if code, body := admin.do("PATCH", "/api/v1/users/"+adaID, map[string]any{"admin": true}); code != 200 || body["admin"] != true {
+		t.Fatalf("make admin: %d %v", code, body)
+	}
+	if code, body := fresh.do("GET", "/api/v1/me", nil); code != 200 || body["admin"] != true {
+		t.Fatalf("ada is admin: %d %v", code, body)
+	}
+	if code, body := admin.do("PATCH", "/api/v1/users/"+adaID, map[string]any{"admin": false}); code != 200 || body["admin"] != false {
+		t.Fatalf("take admin: %d %v", code, body)
+	}
+
 	// Remove: not yourself, not by members; the person is signed out and
 	// cannot sign in; inviting again brings them back with a new password.
 	if code, _ := admin.do("DELETE", "/api/v1/users/"+me["id"].(string), nil); code != 400 {
