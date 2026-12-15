@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import {
+  DEFAULT_TRANSITION,
   DOC_KEYS,
   NODE_DEFAULTS,
   NODE_TYPES,
@@ -15,6 +16,7 @@ import {
   isNodeType,
   newNodeId,
   normalizeNode,
+  type Reaction,
   type TreeEntry,
 } from './schema.ts'
 
@@ -270,5 +272,25 @@ describe('Yjs layout', () => {
     expect(other.getMap(DOC_KEYS.meta).get('schemaVersion')).toBe(SCHEMA_VERSION)
     const tree = buildTree(read, other.getArray<string>(DOC_KEYS.pages).toArray())
     expect(tree.children.get('p')).toEqual(['t'])
+  })
+})
+
+describe('prototyping fields', () => {
+  test('scene nodes start without reactions and pages without flows', () => {
+    const page = createNode('page', { id: 'p', parentId: null, index: 'a0' })
+    expect(page).toMatchObject({ flows: [], prototypeDevice: 'none' })
+    for (const type of NODE_TYPES) {
+      if (type === 'page') continue
+      expect(createNode(type, { id: type, parentId: 'p', index: 'a0' })).toHaveProperty('reactions', [])
+    }
+  })
+
+  test('reactions keep their actions', () => {
+    const reactions: Reaction[] = [
+      { trigger: 'click', action: { type: 'navigate', destinationId: 'f2', transition: { ...DEFAULT_TRANSITION, type: 'push', direction: 'left' } } },
+      { trigger: 'hover', action: { type: 'overlay', destinationId: 'menu', position: 'center', closeOnOutsideClick: true, background: true, transition: DEFAULT_TRANSITION } },
+    ]
+    const node = createNode('frame', { id: 'f', parentId: 'p', index: 'a0', reactions })
+    expect(node.reactions).toEqual(reactions)
   })
 })

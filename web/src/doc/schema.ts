@@ -178,6 +178,68 @@ export interface ExportSetting {
   suffix: string
 }
 
+// ---------------------------------------------------------------------------
+// Prototyping (O-03)
+// ---------------------------------------------------------------------------
+
+/** What starts an interaction. While hovering, the destination shows only until the pointer leaves. */
+export type PrototypeTrigger = 'click' | 'hover'
+
+export type TransitionType = 'instant' | 'dissolve' | 'slide-in' | 'push'
+export type TransitionDirection = 'left' | 'right' | 'up' | 'down'
+export type TransitionEasing = 'linear' | 'ease-in' | 'ease-out' | 'ease-in-out'
+
+export interface PrototypeTransition {
+  type: TransitionType
+  /** Where a slide or push comes from; ignored by instant and dissolve. */
+  direction: TransitionDirection
+  durationMs: number
+  easing: TransitionEasing
+}
+
+export type OverlayPosition = 'center' | 'top' | 'bottom' | 'left' | 'right'
+
+export type PrototypeAction =
+  /** Shows another top-level frame instead of the current one. */
+  | { type: 'navigate'; destinationId: NodeId; transition: PrototypeTransition }
+  /** Shows a top-level frame on top of the current one. */
+  | {
+      type: 'overlay'
+      destinationId: NodeId
+      position: OverlayPosition
+      /** Clicking outside the overlay closes it. */
+      closeOnOutsideClick: boolean
+      /** Dims what is under the overlay. */
+      background: boolean
+      transition: PrototypeTransition
+    }
+  /** Closes the topmost overlay. */
+  | { type: 'close-overlay' }
+  /** Goes back to the previous frame. */
+  | { type: 'back' }
+
+/**
+ * One interaction of a node: a trigger and what it does. A destination that
+ * no longer exists, or is not a top-level frame, is ignored by players; the
+ * reaction is kept so an undo of the delete brings the link back.
+ */
+export interface Reaction {
+  trigger: PrototypeTrigger
+  action: PrototypeAction
+}
+
+/** A starting point of a prototype on a page: a top-level frame with a name. */
+export interface PrototypeFlow {
+  id: string
+  name: string
+  startNodeId: NodeId
+}
+
+/** Device frame drawn around the prototype when presenting (O-04); 'none' for none. */
+export type PrototypeDevice = 'none' | 'phone' | 'tablet' | 'desktop'
+
+export const DEFAULT_TRANSITION: PrototypeTransition = { type: 'instant', direction: 'left', durationMs: 300, easing: 'ease-out' }
+
 /** Per-corner radius: top left, top right, bottom right, bottom left. */
 export type CornerRadii = [tl: number, tr: number, br: number, bl: number]
 
@@ -526,6 +588,10 @@ export interface PageNode extends BaseNode {
   type: 'page'
   parentId: null
   backgroundColor: Color
+  /** Starting points of the page's prototype, in order (O-03). */
+  flows: PrototypeFlow[]
+  /** Device the prototype is presented in (O-04). */
+  prototypeDevice: PrototypeDevice
 }
 
 /** Fields of nodes that sit on a canvas. */
@@ -559,6 +625,8 @@ export interface SceneFields {
   explicitVariableModes: Record<string, string>
   /** Inside a component: fields driven by component properties (S-02). */
   componentPropertyReferences: ComponentPropertyReferences | null
+  /** Prototype interactions, in order (O-03). */
+  reactions: Reaction[]
 }
 
 /** Fields of nodes that are drawn with fills and strokes. */
@@ -785,6 +853,7 @@ const sceneDefaults: SceneFields = {
   boundVariables: {},
   explicitVariableModes: {},
   componentPropertyReferences: null,
+  reactions: [],
 }
 
 const geometryDefaults: GeometryFields = {
@@ -825,7 +894,7 @@ type Defaults<T extends FidmaNode> = Omit<T, 'id' | 'type' | 'parentId' | 'index
  * as a complete node.
  */
 export const NODE_DEFAULTS: { [T in NodeType]: Defaults<NodeOfType<T>> } = {
-  page: { ...baseDefaults, name: 'Page', backgroundColor: PAGE_BACKGROUND },
+  page: { ...baseDefaults, name: 'Page', backgroundColor: PAGE_BACKGROUND, flows: [], prototypeDevice: 'none' },
   frame: {
     ...baseDefaults,
     ...sceneDefaults,
