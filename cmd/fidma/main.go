@@ -23,6 +23,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/clbi/fidma/internal/auth"
 	"github.com/clbi/fidma/internal/buildinfo"
 	"github.com/clbi/fidma/internal/config"
 	"github.com/clbi/fidma/internal/db"
@@ -108,12 +109,25 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready chan<
 		return fmt.Errorf("database is at migration %d but this build needs %d: run `fidma migrate`", v, db.Latest())
 	}
 
+	authSvc := auth.New(cfg, pool, log)
+	if len(cfg.OIDCProviders) == 0 && !cfg.LocalAccounts && !cfg.DevMode {
+		log.Warn("no way to sign in: set FIDMA_OIDC_PROVIDERS or FIDMA_LOCAL_ACCOUNTS=true")
+	}
+	if link, err := authSvc.BootstrapAdmin(ctx); err != nil {
+		return fmt.Errorf("bootstrap admin: %w", err)
+	} else if link != "" {
+		log.Warn("the bootstrap admin has no password yet; open this one-time link within 24 hours to set it",
+			"email", cfg.BootstrapAdminEmail, "link", link)
+	}
+
 	handler := server.New(server.Deps{
-		Log:      log,
-		Ready:    pool.Ping,
-		Frontend: web.Handler(),
-		DevMode:  cfg.DevMode,
+		Log:          log,
+		Ready:        pool.Ping,
+		Frontend:     web.Handler(),
+		Authenticate: authSvc.Middleware,
 	})
+	authSvc.Register(handler)
+	go housekeeping(ctx, log, authSvc.Cleanup)
 	srv := &http.Server{
 		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
@@ -149,6 +163,24 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready chan<
 	}
 	log.Info("stopped")
 	return nil
+}
+
+// housekeeping runs periodic cleanup until ctx ends.
+func housekeeping(ctx context.Context, log *slog.Logger, tasks ...func(context.Context) error) {
+	t := time.NewTicker(time.Hour)
+	defer t.Stop()
+	for {
+		for _, task := range tasks {
+			if err := task(ctx); err != nil && ctx.Err() == nil {
+				log.Error("housekeeping", "error", err)
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
 }
 
 // openDB connects to the database, retrying for a while so the server can

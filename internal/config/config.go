@@ -35,6 +35,36 @@ type Config struct {
 	ShutdownTimeout time.Duration
 	// DevMode enables development helpers. Never enable it in production.
 	DevMode bool
+
+	// OIDCProviders are the configured identity providers, in display order.
+	OIDCProviders []OIDCProvider
+	// LocalAccounts enables email and password sign-in with accounts stored
+	// in Fidma. On by default when no OIDC provider is configured.
+	LocalAccounts bool
+	// BootstrapAdminEmail is always an admin. With local accounts on, the
+	// server creates the account at start and logs a link to set its
+	// password.
+	BootstrapAdminEmail string
+	// SessionTTL is how long a browser session lasts without activity.
+	SessionTTL time.Duration
+}
+
+// OIDCProvider configures one OpenID Connect identity provider. Fidma uses
+// the authorization code flow with PKCE.
+type OIDCProvider struct {
+	ID           string // short id used in URLs, e.g. "entra"
+	Type         string // entra, keycloak or generic
+	Name         string // shown on the sign-in page
+	Issuer       string // issuer URL
+	ClientID     string
+	ClientSecret string
+	Scopes       []string
+	// TrustEmail treats the email in a token without an email_verified
+	// claim as verified. Entra leaves that claim out but only issues
+	// addresses its administrators manage, so it defaults to true there and
+	// to false for other types. Only a verified email links a sign-in to an
+	// existing user or matches the bootstrap admin.
+	TrustEmail bool
 }
 
 // SecureCookies reports whether cookies should be marked Secure.
@@ -73,6 +103,23 @@ func load(getenv func(string) string) (Config, error) {
 	}
 	if err := c.LogLevel.UnmarshalText([]byte(valueOr(getenv("FIDMA_LOG_LEVEL"), "info"))); err != nil {
 		return c, fmt.Errorf("FIDMA_LOG_LEVEL must be debug, info, warn or error")
+	}
+
+	c.SessionTTL = 7 * 24 * time.Hour
+	if v := getenv("FIDMA_SESSION_TTL"); v != "" {
+		if c.SessionTTL, err = time.ParseDuration(v); err != nil || c.SessionTTL < time.Minute {
+			return c, fmt.Errorf("FIDMA_SESSION_TTL must be a duration of at least 1m, such as 168h")
+		}
+	}
+	c.BootstrapAdminEmail = strings.TrimSpace(getenv("FIDMA_BOOTSTRAP_ADMIN_EMAIL"))
+	if c.BootstrapAdminEmail != "" && !strings.Contains(c.BootstrapAdminEmail, "@") {
+		return c, fmt.Errorf("FIDMA_BOOTSTRAP_ADMIN_EMAIL must be an email address")
+	}
+	if c.OIDCProviders, err = loadProviders(getenv); err != nil {
+		return c, err
+	}
+	if c.LocalAccounts, err = parseBool(getenv("FIDMA_LOCAL_ACCOUNTS"), len(c.OIDCProviders) == 0); err != nil {
+		return c, fmt.Errorf("FIDMA_LOCAL_ACCOUNTS: %w", err)
 	}
 
 	if c.DatabaseURL == "" {
@@ -118,4 +165,68 @@ func parseBool(v string, fallback bool) (bool, error) {
 		return fallback, nil
 	}
 	return strconv.ParseBool(strings.TrimSpace(v))
+}
+
+// loadProviders reads FIDMA_OIDC_PROVIDERS, a comma-separated list of ids,
+// and FIDMA_OIDC_<ID>_* for each: TYPE (defaults to the id), NAME, ISSUER,
+// TENANT_ID (Entra), CLIENT_ID, CLIENT_SECRET, SCOPES and TRUST_EMAIL.
+func loadProviders(getenv func(string) string) ([]OIDCProvider, error) {
+	var out []OIDCProvider
+	seen := map[string]bool{}
+	for _, id := range strings.Split(getenv("FIDMA_OIDC_PROVIDERS"), ",") {
+		id = strings.TrimSpace(strings.ToLower(id))
+		if id == "" {
+			continue
+		}
+		if !ValidIdentifier(id) || len(id) > 30 {
+			return nil, fmt.Errorf("FIDMA_OIDC_PROVIDERS: invalid id %q (lowercase letters, digits and underscores)", id)
+		}
+		if seen[id] {
+			return nil, fmt.Errorf("FIDMA_OIDC_PROVIDERS: %q is listed twice", id)
+		}
+		seen[id] = true
+		prefix := "FIDMA_OIDC_" + strings.ToUpper(id) + "_"
+		key := func(k string) string { return strings.TrimSpace(getenv(prefix + k)) }
+		p := OIDCProvider{
+			ID:           id,
+			Type:         valueOr(key("TYPE"), id),
+			Name:         key("NAME"),
+			Issuer:       strings.TrimRight(key("ISSUER"), "/"),
+			ClientID:     key("CLIENT_ID"),
+			ClientSecret: key("CLIENT_SECRET"),
+		}
+		tenant := key("TENANT_ID")
+		switch p.Type {
+		case "entra":
+			if p.Issuer == "" {
+				if tenant == "" {
+					return nil, fmt.Errorf("%sTENANT_ID or %sISSUER is required for Entra", prefix, prefix)
+				}
+				p.Issuer = "https://login.microsoftonline.com/" + tenant + "/v2.0"
+			}
+			p.Name = valueOr(p.Name, "Microsoft")
+		case "keycloak":
+			p.Name = valueOr(p.Name, "Keycloak")
+		case "generic":
+			p.Name = valueOr(p.Name, id)
+		default:
+			return nil, fmt.Errorf("%sTYPE must be entra, keycloak or generic", prefix)
+		}
+		if p.Issuer == "" || p.ClientID == "" || p.ClientSecret == "" {
+			return nil, fmt.Errorf("%sISSUER, %sCLIENT_ID and %sCLIENT_SECRET are required", prefix, prefix, prefix)
+		}
+		if !strings.HasPrefix(p.Issuer, "https://") && !strings.HasPrefix(p.Issuer, "http://") {
+			return nil, fmt.Errorf("%sISSUER must be an http or https URL", prefix)
+		}
+		p.Scopes = []string{"openid", "email", "profile"}
+		if extra := key("SCOPES"); extra != "" {
+			p.Scopes = strings.Fields(strings.ReplaceAll(extra, ",", " "))
+		}
+		var err error
+		if p.TrustEmail, err = parseBool(key("TRUST_EMAIL"), p.Type == "entra"); err != nil {
+			return nil, fmt.Errorf("%sTRUST_EMAIL: %w", prefix, err)
+		}
+		out = append(out, p)
+	}
+	return out, nil
 }

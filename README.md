@@ -46,7 +46,27 @@ The binary has three commands: `fidma serve` (default), `fidma migrate` and
 | `FIDMA_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
 | `FIDMA_LOG_FORMAT` | `json` | `json` or `text` |
 | `FIDMA_SHUTDOWN_TIMEOUT` | `15s` | Time for requests in flight on SIGTERM |
-| `FIDMA_DEV_MODE` | `false` | Development helpers; never in production |
+| `FIDMA_DEV_MODE` | `false` | Development helpers (`POST /auth/dev-login`); never in production |
+| `FIDMA_LOCAL_ACCOUNTS` | on without OIDC | Email and password accounts stored in Fidma |
+| `FIDMA_BOOTSTRAP_ADMIN_EMAIL` | | Always an admin; with local accounts the server logs a link to set its password |
+| `FIDMA_SESSION_TTL` | `168h` | How long a session lasts without activity |
+| `FIDMA_OIDC_PROVIDERS` | | Comma-separated provider ids, each configured as below |
+
+Each OIDC provider `<ID>` is set with `FIDMA_OIDC_<ID>_TYPE` (`entra`,
+`keycloak` or `generic`; defaults to the id), `_ISSUER` (or `_TENANT_ID` for
+Entra), `_CLIENT_ID`, `_CLIENT_SECRET`, and optionally `_NAME`, `_SCOPES` and
+`_TRUST_EMAIL`. Register `<FIDMA_BASE_URL>/auth/callback/<id>` as the
+redirect URI. Example for Entra ID:
+
+```sh
+FIDMA_OIDC_PROVIDERS=entra
+FIDMA_OIDC_ENTRA_TENANT_ID=<directory id>
+FIDMA_OIDC_ENTRA_CLIENT_ID=<application id>
+FIDMA_OIDC_ENTRA_CLIENT_SECRET=<secret>
+```
+
+A sign-in links to an existing user only by a verified email, and a user who
+already signs in through one provider is never taken over by another.
 
 `/healthz` answers while the process runs; `/readyz` also checks the
 database and fails while the server shuts down.

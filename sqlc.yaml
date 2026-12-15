@@ -25,3 +25,7 @@ sql:
             nullable: true
             go_type:
               type: "*time.Time"
+          - column: users.password_hash
+            go_type:
+              type: "*string"
+            go_struct_tag: 'json:"-"'
