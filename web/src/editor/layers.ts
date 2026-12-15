@@ -5,7 +5,7 @@
  */
 import { applyToPoint, invert, type Scene } from '../canvas'
 import type { FileDoc, NodePatch } from '../doc/file.ts'
-import { CONTAINER_TYPES, type FidmaNode, type NodeId, type NodeType } from '../doc/schema.ts'
+import { CONTAINER_TYPES, isDerivedId, type FidmaNode, type NodeId, type NodeType } from '../doc/schema.ts'
 import { normalizeAngle, unflippedMatrix } from './transform.ts'
 
 export interface LayerRow {
@@ -103,7 +103,9 @@ export function dropTarget(file: FileDoc, row: LayerRow, position: DropPosition)
 
 /** Whether the layers may go to the target: not into themselves or their descendants. */
 export function canDrop(file: FileDoc, ids: readonly NodeId[], target: DropTarget): boolean {
-  return ids.length > 0 && ids.every((id) => !file.isAncestor(id, target.parentId))
+  // Layers inside instances come from the main component and stay where they are (S-01).
+  if (isDerivedId(target.parentId) || file.node(target.parentId)?.type === 'instance') return false
+  return ids.length > 0 && ids.every((id) => !isDerivedId(id) && !file.isAncestor(id, target.parentId))
 }
 
 /**

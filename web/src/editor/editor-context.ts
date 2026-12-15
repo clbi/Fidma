@@ -22,6 +22,10 @@ export interface CanvasActions {
   moveLayers: (ids: readonly NodeId[], target: DropTarget) => boolean
   placeImages: () => void
   chooseImage: () => Promise<string | null>
+  createComponent: () => void
+  detachInstance: () => void
+  insertInstance: (componentId: NodeId, fileId: string | null) => void
+  reveal: (ids: readonly NodeId[]) => void
 }
 
 /** Commands the open canvas offers to panels. They do nothing while no canvas is mounted. */
@@ -88,6 +92,26 @@ export class EditorActions {
   /** Opens the file picker for one image and stores it; resolves with its hash, or null. */
   chooseImage(): Promise<string | null> {
     return this.canvas?.chooseImage() ?? Promise.resolve(null)
+  }
+
+  /** Makes a component from the selection (S-01). */
+  createComponent(): void {
+    this.canvas?.createComponent()
+  }
+
+  /** Turns the selected instances into frames. */
+  detachInstance(): void {
+    this.canvas?.detachInstance()
+  }
+
+  /** Places an instance of a component in the middle of the view and selects it. */
+  insertInstance(componentId: NodeId, fileId: string | null = null): void {
+    this.canvas?.insertInstance(componentId, fileId)
+  }
+
+  /** Selects nodes and brings them into view. */
+  reveal(ids: readonly NodeId[]): void {
+    this.canvas?.reveal(ids)
   }
 
   /** Moves layers in the tree (layers panel), keeping them in place on the canvas. */

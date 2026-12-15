@@ -1,5 +1,6 @@
 // Version history of a file on the server (D-07): save a named version,
 // browse checkpoints and named versions, preview one and restore it.
+import { installSystems } from '../doc/systems/index.ts'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { CanvasEngine, Scene } from '../canvas'
 import type { FileDoc } from '../doc/file.ts'
@@ -256,6 +257,7 @@ function VersionPreview({ fileId, versionId, api }: { fileId: string; versionId:
           setState('empty')
           return
         }
+        installSystems(doc)
         const scene = new Scene()
         scene.reset(doc.nodes(), doc.pages().map((p) => p.id))
         const canvas = document.createElement('canvas')
