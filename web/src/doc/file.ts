@@ -27,6 +27,7 @@ import {
   type NodeTree,
   type NodeType,
   type PageNode,
+  type SceneNode,
   type TreeEntry,
 } from './schema.ts'
 
@@ -283,6 +284,7 @@ export class FileDoc {
       const at = position === undefined ? this.pageList.length : clamp(position, 0, this.pageList.length)
       this.pageList.insert(at, [id])
     })
+    this.treeCache = null
     return node
   }
 
@@ -302,6 +304,30 @@ export class FileDoc {
   }
 
   /**
+   * Adds complete scene nodes as given, with their own ids, parents and
+   * indexes, in one transaction: a pasted or duplicated subtree. Each parent
+   * must be a container that exists or comes earlier in `nodes`.
+   */
+  insertNodes(nodes: readonly SceneNode[]): void {
+    const batch = new Map<NodeId, SceneNode>()
+    for (const node of nodes) {
+      if (this.has(node.id) || batch.has(node.id)) throw new Error(`node ${node.id} exists`)
+      const parentId = node.parentId
+      if (parentId === null) throw new Error(`node ${node.id} has no parent`)
+      const inBatch = batch.get(parentId)
+      if (inBatch) {
+        if (!canHaveChildren(inBatch.type)) throw new Error(`${inBatch.type} ${parentId} cannot have children`)
+      } else {
+        this.assertContainer(parentId)
+      }
+      batch.set(node.id, node)
+    }
+    this.transact(() => {
+      for (const node of nodes) this.writeNode(node)
+    })
+  }
+
+  /**
    * Writes fields of a node. Compound values are replaced whole (ADR 0003).
    * Values equal to the stored ones are skipped, so they make no update.
    */
@@ -313,6 +339,7 @@ export class FileDoc {
         if (value === undefined) continue
         if (sameJSON(map.get(key), value)) continue
         map.set(key, cloneJSON(value))
+        this.nodeCache.delete(id)
       }
     })
   }
@@ -332,6 +359,8 @@ export class FileDoc {
       if (map.get('parentId') !== placement.parentId) map.set('parentId', placement.parentId)
       if (map.get('index') !== index) map.set('index', index)
     })
+    this.treeCache = null
+    this.nodeCache.delete(id)
   }
 
   /** Moves a page to `position` in the page list. */
@@ -341,6 +370,7 @@ export class FileDoc {
       this.removeFromPageList(id)
       this.pageList.insert(clamp(position, 0, this.pageList.length), [id])
     })
+    this.treeCache = null
   }
 
   /**
@@ -355,9 +385,13 @@ export class FileDoc {
     }
     const ids = this.subtree(id)
     this.transact(() => {
-      for (const each of ids) this.nodeMaps.delete(each)
+      for (const each of ids) {
+        this.nodeMaps.delete(each)
+        this.nodeCache.delete(each)
+      }
       if (node.type === 'page') this.removeFromPageList(id)
     })
+    this.treeCache = null
   }
 
   /**
@@ -484,6 +518,8 @@ export class FileDoc {
   }
 
   private writeNode(node: FidmaNode): void {
+    this.treeCache = null
+    this.nodeCache.delete(node.id)
     const map = new Y.Map<unknown>()
     for (const [key, value] of Object.entries(node)) {
       if (value !== undefined) map.set(key, value)
