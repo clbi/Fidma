@@ -45,6 +45,7 @@ tags:
   - name: comments
   - name: notifications
   - name: ai
+  - name: libraries
 
 paths:
   /meta:
@@ -1092,6 +1093,95 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
 
+  /libraries:
+    get:
+      tags: [libraries]
+      operationId: listLibraries
+      summary: Published libraries the caller can use (viewers of the library file)
+      description: |
+        A file can publish its components, styles and variables as a
+        library (S-06). Another file enables a library by copying its
+        published content into the document (a `LibrarySnapshot`, see
+        web/src/doc/schema.ts), so instances and styles from it render
+        offline. Clients compare `version` with the snapshot they hold to
+        offer updates.
+      x-fidma-ticket: S-06
+      responses:
+        "200":
+          description: OK, by name
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/LibrarySummary" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /libraries/{fileId}:
+    parameters:
+      - $ref: "#/components/parameters/FileId"
+    get:
+      tags: [libraries]
+      operationId: getLibrary
+      summary: The published content of a library (viewers of the library file)
+      x-fidma-ticket: S-06
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Library" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /files/{fileId}/library:
+    parameters:
+      - $ref: "#/components/parameters/FileId"
+    get:
+      tags: [libraries]
+      operationId: getFileLibrary
+      summary: What this file has published, if anything (viewers)
+      x-fidma-ticket: S-06
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LibrarySummary" }
+        "404":
+          description: The file does not exist, the caller cannot see it, or it is not published
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+    put:
+      tags: [libraries]
+      operationId: publishLibrary
+      summary: Publish (or publish again) the file as a library (editors)
+      description: |
+        The client sends what it publishes; the server stores it as given
+        and increases the version by one.
+      x-fidma-ticket: S-06
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PublishLibraryRequest" }
+      responses:
+        "200":
+          description: Published
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LibrarySummary" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+    delete:
+      tags: [libraries]
+      operationId: unpublishLibrary
+      summary: Stop publishing the file as a library (editors); files that use it keep their copy
+      x-fidma-ticket: S-06
+      responses:
+        "204": { description: Unpublished }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   /notifications:
     get:
       tags: [notifications]
@@ -1828,6 +1918,52 @@ components:
       required: [email]
       properties:
         email: { type: boolean }
+    LibrarySummary:
+      type: object
+      required: [fileId, name, version, publishedAt, publishedByName, components, styles, variables]
+      properties:
+        fileId: { type: string, format: uuid }
+        name:
+          type: string
+          description: The library file's name
+        description: { type: string }
+        version:
+          type: integer
+          format: int64
+          description: Increases by one with every publish
+        publishedAt: { type: string, format: date-time }
+        publishedByName: { type: string }
+        components: { type: integer, description: Published components and component sets }
+        styles: { type: integer }
+        variables: { type: integer }
+    Library:
+      allOf:
+        - $ref: "#/components/schemas/LibrarySummary"
+        - type: object
+          required: [content]
+          properties:
+            content: { $ref: "#/components/schemas/LibraryContent" }
+    LibraryContent:
+      type: object
+      description: |
+        What the library publishes, as the client wrote it: the fields
+        `nodes`, `styles`, `variables` and `variableCollections` of a
+        `LibrarySnapshot` (web/src/doc/schema.ts). The server only counts
+        components, styles and variables in it.
+      required: [nodes, styles, variables, variableCollections]
+      properties:
+        nodes: { type: array, items: { type: object, additionalProperties: true } }
+        styles: { type: array, items: { type: object, additionalProperties: true } }
+        variables: { type: array, items: { type: object, additionalProperties: true } }
+        variableCollections: { type: array, items: { type: object, additionalProperties: true } }
+    PublishLibraryRequest:
+      type: object
+      required: [content]
+      properties:
+        description:
+          type: string
+          description: What changed, shown to people who update
+        content: { $ref: "#/components/schemas/LibraryContent" }
     FileVersion:
       type: object
       required: [id, fileId, kind, name, upToSeq, createdAt]
