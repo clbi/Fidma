@@ -1,186 +1,180 @@
-# Proxmox (plan)
+# Proxmox
 
-Status: plan, not yet tried on real hardware. Steps marked **(to build)**
-need a change in this repository first.
+Fidma on a Proxmox VE 9.1+ host as two containers, reached through a Caddy
+that already runs there, at `https://fidma.tootit.se`, updating itself from
+`main`. The setup follows ProWiki's (`clbi/ProWiki`, `docs/proxmox.md`,
+"OCI-image direkt som LXC"). Files are in [`deploy/proxmox/`](../../deploy/proxmox/).
+Not yet tried on the real host.
 
-Fidma runs on one Proxmox VE host as two containers next to each other,
-with nothing else needed:
-
-| Container | What | Size to start with |
+| Container | What | Start size |
 |---|---|---|
-| `fidma` | The Fidma image as an application container (no OS inside, only `/fidma`) | 1 core, 512 MB RAM, 2 GB disk |
-| `fidma-db` | Debian 13 LXC with Postgres 17 from Debian | 1 core, 1 GB RAM, 8 GB disk |
-
-Both are unprivileged LXC containers on the same bridge (`vmbr0`) with
-fixed addresses. The host may also run other guests, such as Home
-Assistant OS as a VM; these two use little memory when idle.
+| `fidma` (CT 211) | The image `ghcr.io/clbi/fidma:main` run directly as an LXC (OCI application container). Holds no data. | 1 core, 512 MB, 2 GB |
+| `fidma-db` (CT 212) | Debian 13 LXC with Postgres 17 | 1 core, 1 GB, 8 GB |
 
 ```
-LAN / reverse proxy ──► fidma :8080 ──► fidma-db :5432
-                          │
-                          └─ /backups (mount point on other storage)
+internet ─► Caddy (existing) ─► fidma :8080 ─► fidma-db :5432
+                                   ▲
+host: fidma-oci.timer, every 10 min: new image? snapshot fidma-db, recreate fidma
 ```
 
-## Why this split
+Why this split: the Fidma image is distroless (one static binary), so
+there is nothing to patch inside it, and updating means swapping the
+whole container, which Proxmox's OCI support does well. Postgres holds
+all the state, so it gets an ordinary Debian container with a shell,
+`apt` security updates and snapshots.
 
-- **Fidma as an OCI container.** Proxmox VE 9.1 and newer can turn an OCI
-  (Docker) image into an LXC container. The image is the same one CI builds
-  and Fly runs: distroless, a single static binary, under 60 MB. No Docker
-  inside a VM, and no OS to patch inside the container. The feature is a
-  technology preview in 9.1, and a container cannot be switched to a newer
-  image: updating means recreating it (see [Updating](#updating)), which is
-  fine because the container holds no state.
-- **Postgres in an ordinary Debian LXC.** The database is the only state.
-  An ordinary container gives a shell, `apt` security updates, `psql`,
-  `pg_hba.conf` and Proxmox snapshots, and is updated in place. An OCI
-  Postgres container would have to be recreated on every patch.
+OCI application containers are a technology preview in Proxmox VE 9.1.
+`pveversion` must say 9.1 or newer.
 
-If the host runs Proxmox older than 9.1, or the OCI preview misbehaves,
-use the [fallback](#fallback-fidma-in-a-debian-lxc): Fidma's binary in a
-Debian LXC under systemd. Everything else stays the same.
+## 1. Pick addresses
 
-## 1. Publish the image (to build)
+Both containers get fixed MAC addresses (in `oci.conf` and the `pct
+create` below). Add DHCP reservations for them in the router, or use
+static addresses (`IP=` and `GATEWAY=` in `oci.conf`, `ip=` in `pct
+create`). The examples use `192.168.1.50` for `fidma` and `192.168.1.51`
+for `fidma-db`.
 
-Proxmox pulls images from a registry. Add a workflow that pushes the image
-CI already builds to `ghcr.io/clbi/fidma` on every merge to `main`
-(`:main` and `:sha-<commit>`) and on version tags (`:v1.2.3`, `:latest`),
-for `linux/amd64`. The repository is public, so the package can be public
-and Proxmox needs no registry credentials.
-
-Until then an image can be built anywhere and uploaded as a file:
-`docker build -t fidma . && skopeo copy docker-daemon:fidma:latest
-oci-archive:fidma.tar`, then upload `fidma.tar` to the host's template
-storage.
+| Container | MAC |
+|---|---|
+| fidma | `BC:24:11:F1:D0:01` |
+| fidma-db | `BC:24:11:F1:D0:02` |
 
 ## 2. Database container
 
-Create a Debian 13 container (`fidma-db`, unprivileged, fixed IP such as
-`192.168.1.51/24`), then inside it:
+On the Proxmox host, as root:
 
 ```sh
-apt update && apt install -y postgresql
-su postgres -c "psql -c \"CREATE ROLE fidma LOGIN PASSWORD '<long random password>'\""
-su postgres -c "createdb -O fidma fidma"
+pveam update
+pveam available --section system | grep debian-13      # note the newest name
+pveam download local debian-13-standard_13.1-2_amd64.tar.zst   # that name
+
+pct create 212 local:vztmpl/debian-13-standard_13.1-2_amd64.tar.zst \
+  --hostname fidma-db --cores 1 --memory 1024 --swap 512 \
+  --rootfs local-lvm:8 \
+  --net0 name=eth0,bridge=vmbr0,ip=dhcp,hwaddr=BC:24:11:F1:D0:02 \
+  --unprivileged 1 --onboot 1 --startup order=1
+pct start 212
+
+curl -fsSLO https://raw.githubusercontent.com/clbi/Fidma/main/deploy/proxmox/fidma-db-setup.sh
+pct push 212 fidma-db-setup.sh /root/fidma-db-setup.sh
+pct exec 212 -- bash /root/fidma-db-setup.sh 192.168.1.50    # the fidma address
 ```
 
-Let only the Fidma container connect:
+The script installs Postgres and unattended security upgrades, creates
+role and database `fidma`, lets only the given address connect, and
+prints `FIDMA_DATABASE_URL`. Keep that line for step 3. Running it again
+is safe; `--new-password` gives the role a new password.
 
-```sh
-# /etc/postgresql/17/main/postgresql.conf
-listen_addresses = '*'
-# /etc/postgresql/17/main/pg_hba.conf
-host  fidma  fidma  192.168.1.50/32  scram-sha-256
-```
-
-`systemctl restart postgresql`. Turn on unattended upgrades for security
-patches. Add a firewall rule in Proxmox (Datacenter, Firewall, or on the
-container) that allows 5432 only from the Fidma container.
-
-Fidma uses plain Postgres 15 or newer, keeps its tables in schema `fidma`
-and runs its own migrations at start, so nothing else is set up by hand.
+`rootfs` must be on storage that supports snapshots (`local-lvm` or ZFS),
+because every update snapshots this container first.
 
 ## 3. Fidma container
 
-In the Proxmox UI: storage `local`, CT Templates, **Pull from OCI
-Registry**, `ghcr.io/clbi/fidma:latest`. Then Create CT from that template:
-unprivileged, fixed IP such as `192.168.1.50/24`, 2 GB disk, 512 MB RAM, a
-mount point `/backups` on storage other than the system disk (a second
-disk, a NAS share or PBS-backed storage).
+On the host, as root:
 
-Set the environment under the container's Options (they are not asked for
-during creation):
+```sh
+apt install -y skopeo curl
+mkdir -p /etc/fidma && chmod 700 /etc/fidma
+base=https://raw.githubusercontent.com/clbi/Fidma/main/deploy/proxmox/oci
+curl -fsSL -o /usr/local/sbin/fidma-oci.sh $base/fidma-oci.sh
+chmod +x /usr/local/sbin/fidma-oci.sh
+curl -fsSL -o /etc/fidma/oci.conf $base/oci.conf.example
+curl -fsSL -o /etc/fidma/fidma.env $base/fidma.env.example
+chmod 600 /etc/fidma/fidma.env
+for f in fidma-oci.service fidma-oci.timer; do
+  curl -fsSL -o /etc/systemd/system/$f $base/$f
+done
+```
+
+Edit `/etc/fidma/oci.conf` (container id, storage, network, `DB_CTID`)
+and `/etc/fidma/fidma.env`:
 
 | Variable | Value |
 |---|---|
-| `FIDMA_DATABASE_URL` | `postgres://fidma:<password>@192.168.1.51:5432/fidma?sslmode=disable` |
-| `FIDMA_BASE_URL` | The address people open, such as `https://fidma.example.se` or `http://192.168.1.50:8080` |
-| `FIDMA_BOOTSTRAP_ADMIN_EMAIL` | Your email; the start log prints a link to set its password |
-| `FIDMA_BACKUP_TARGET` | `folder` |
-| `FIDMA_BACKUP_DIR` | `/backups` |
-| `FIDMA_BACKUP_PASSPHRASE` | 16+ characters, also kept outside the host |
+| `FIDMA_DATABASE_URL` | The line from step 2 |
+| `FIDMA_BASE_URL` | `https://fidma.tootit.se` |
+| `FIDMA_BOOTSTRAP_ADMIN_EMAIL` | Your email; it is always an admin |
+| `FIDMA_BACKUP_PASSPHRASE` | 16+ characters; keep a copy in a password manager |
 
-Start it with "Start at boot" on and a boot order after `fidma-db`. The
-image runs as user `nonroot` (uid 65532): the `/backups` mount must be
-writable by it. Check `http://192.168.1.50:8080/readyz`.
+The variables are written into the container's Proxmox configuration, so
+Proxmox administrators can read them under Options.
 
-Images and fonts are stored in Postgres by default (`FIDMA_ASSET_STORAGE=db`),
-so the Fidma container has no data of its own besides `/backups`.
+Then create it and turn on updates:
 
-`sslmode=disable` is acceptable only because both containers sit on the
-same host bridge and the firewall limits 5432 to Fidma. If the database
-ever moves to another machine, turn on TLS in Postgres and use
-`sslmode=require`.
-
-## 4. Reaching it
-
-Pick one; the choice only changes `FIDMA_BASE_URL`:
-
-- **LAN only**: `http://<ip>:8080`. Simplest, but cookies are not marked
-  Secure and the clipboard API needs HTTPS in some browsers, so paste from
-  other apps may not work.
-- **Reverse proxy with HTTPS on the LAN**: an existing proxy (Caddy,
-  Nginx Proxy Manager, or the Home Assistant add-on) with a certificate
-  for a name such as `fidma.home.example.se`. It must pass websockets
-  (`/rooms/*`).
-- **From outside**: Tailscale (no open ports) or a Cloudflare Tunnel to
-  the proxy. Do not forward 8080 on the router.
-
-## 5. Backups
-
-Three layers, cheapest first:
-
-1. Fidma's own daily encrypted backup to `/backups` (see
-   [backup.md](../backup.md)); the passphrase is needed to restore, so keep
-   it in a password manager.
-2. A Proxmox backup job (vzdump, snapshot mode) of both containers, to
-   other storage or Proxmox Backup Server.
-3. A copy off the host now and then: `/backups` to a NAS or cloud bucket,
-   or `FIDMA_BACKUP_TARGET=s3`.
-
-Test a restore once, into a fresh `fidma-db`, before relying on it.
-
-## Updating
-
-- **Postgres**: `apt upgrade` inside `fidma-db` (or unattended upgrades).
-  Major versions follow Debian releases.
-- **Fidma**: pull the new tag, create a new container from it with the same
-  IP, environment and `/backups` mount, stop the old one and start the new
-  one. Migrations run at start. Keep the old container stopped for a day
-  as the way back; a migration can make the database too new for it, so
-  take a Proxmox snapshot of `fidma-db` first.
-  **(to build)** a small script on the host, `fidma-update <tag>`, that
-  does this with `pct` so it is one command.
-
-## Fallback: Fidma in a Debian LXC
-
-On Proxmox before 9.1: a Debian 13 container with the `fidma` binary from
-a GitHub release **(to build: release workflow attaching
-`fidma-linux-amd64`)** in `/usr/local/bin`, a `fidma` system user, the
-variables above in `/etc/fidma/env` (mode 600), and a systemd unit:
-
-```ini
-[Unit]
-Description=Fidma
-After=network-online.target
-Wants=network-online.target
-
-[Service]
-User=fidma
-EnvironmentFile=/etc/fidma/env
-ExecStart=/usr/local/bin/fidma serve
-Restart=on-failure
-TimeoutStopSec=20
-
-[Install]
-WantedBy=multi-user.target
+```sh
+/usr/local/sbin/fidma-oci.sh
+systemctl daemon-reload
+systemctl enable --now fidma-oci.timer
 ```
 
-Updating is replacing the binary and `systemctl restart fidma`.
+The first run pulls the image, creates CT 211, starts it and waits for
+`/readyz` (migrations run at start). The one-time link to set the admin
+password is in the container's console in the web interface (the image
+has no shell, so `pct enter` does not work).
 
-## Open questions
+## 4. Caddy
 
-- Proxmox version on the host (9.1+ for the OCI container).
-- How Fidma is reached: LAN only, a reverse proxy with HTTPS, or from
-  outside through Tailscale or a Cloudflare Tunnel.
-- Where `/backups` lives: a second disk, a NAS, or a bucket.
-- Free IP addresses on the LAN for the two containers.
+Point `fidma.tootit.se` at the same public address as the other names
+behind the Caddy (an A or CNAME record), add the site block from
+[`deploy/proxmox/Caddyfile`](../../deploy/proxmox/Caddyfile) to that
+Caddy's configuration with the Fidma address, and reload Caddy. It gets
+the certificate itself and passes the websockets that live editing uses
+(`/rooms/*`) without extra settings. Do not forward 8080 in the router.
+
+Fidma does not read `X-Forwarded-For` yet, so the audit log records the
+Caddy's address instead of the user's.
+
+## 5. Automatic updates
+
+Every merge to `main` builds `ghcr.io/clbi/fidma:main` (workflow *Release
+image*, a few minutes). `fidma-oci.timer` runs `fidma-oci.sh` every ten
+minutes. It asks the registry for the image digest and does nothing when
+it is unchanged. When it changed, it:
+
+1. pulls the image as a container template,
+2. stops Fidma and snapshots `fidma-db` (`fidma_<date>_<time>`; the newest
+   five are kept),
+3. destroys CT 211, creates it again with the same id, MAC, mount and
+   environment, and starts it.
+
+That is about half a minute of downtime. `journalctl -u fidma-oci -n 30`
+shows what the last run did; `GET /api/v1/meta` shows the running
+version.
+
+- **Pin a version**: `IMAGE=ghcr.io/clbi/fidma:sha-<full commit hash>` in
+  `oci.conf`, then `fidma-oci.sh --force`.
+- **Roll back**: a migration can make the database too new for an older
+  Fidma, so roll both back together: `pct stop 211`, `pct rollback 212
+  fidma_<date>_<time>`, pin the previous `sha-` tag, `fidma-oci.sh
+  --force`. Work saved after the snapshot is lost.
+- **Changed `fidma.env`**: `fidma-oci.sh --force` recreates the container
+  with it.
+
+## 6. Backups
+
+1. **Fidma's own**: a daily encrypted backup of all data to
+   `/data/backups` in the container, which is `DATA_DIR/backups`
+   (`/srv/fidma/data/backups`) on the host. See [backup.md](../backup.md).
+   Put `DATA_DIR` on another disk or a NAS mount if you can.
+2. **A Proxmox backup job** (Datacenter, Backup) of CT 212, to other
+   storage or Proxmox Backup Server. CT 211 needs none: it is rebuilt from
+   the image. vzdump does not include bind mounts, so `DATA_DIR` needs its
+   own copy somewhere else.
+3. The update snapshots above are for rolling back an update, not backups.
+
+Test a restore once (`fidma backup restore`, into a fresh database) before
+relying on it.
+
+## If something goes wrong
+
+- **`pull failed`**: `TEMPLATE_STORAGE` needs the content type *Container
+  template*, and the host must reach `ghcr.io`. The package must be
+  public: GitHub, clbi, Packages, fidma, Package settings.
+- **`snapshot of 212 failed`**: the database container is on storage
+  without snapshots, or `DB_CTID` is wrong. Fidma is left stopped; fix it
+  or empty `DB_CTID`, then run the script again.
+- **`did not answer /readyz`**: open CT 211's console. Usually the
+  database URL, or `pg_hba.conf` does not allow Fidma's address (run
+  `fidma-db-setup.sh` again with the right address).
+- **Live editing does not connect**: the proxy in front must pass
+  websockets and keep the `Host` header; Caddy does both by default.
