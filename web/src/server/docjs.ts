@@ -163,9 +163,21 @@ function answer(file: FileDoc, request: Request): Response {
   const created: Record<string, NodeId> = {}
   if (request.ops?.length) {
     file.transact(() => {
-      // A file that was never seeded gets its first page here, as an editor would.
-      file.initialize()
-      for (const op of request.ops!) apply(file, op, created)
+      let ops = request.ops!
+      // A file that was never seeded gets its first page here, as an editor
+      // would. When the request starts by creating a page, that page is it.
+      const [first] = ops
+      if (first.op === 'createPage' && file.pages().length === 0) {
+        file.initialize(first.name === undefined ? {} : { name: first.name })
+        const pages = file.pages()
+        if (pages.length === 1) {
+          if (first.ref) created[first.ref] = pages[0].id
+          ops = ops.slice(1)
+        }
+      } else {
+        file.initialize()
+      }
+      for (const op of ops) apply(file, op, created)
     })
   }
   const result = request.read ? read(file, request.read) : null

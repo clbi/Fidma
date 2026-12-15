@@ -234,6 +234,20 @@ func TestOAuthAndTools(t *testing.T) {
 		t.Fatalf("threads = %+v", threads)
 	}
 
+	// create_file makes a file with its first page, ready to draw in.
+	var created struct{ ID, Name, PageID string }
+	if text, isErr := call(ed, "create_file", map[string]any{"projectId": project.ID.String(), "name": "Flow", "pageName": "Process"}, &created); isErr {
+		t.Fatalf("create_file: %s", text)
+	}
+	var newFile struct {
+		Name  string
+		Pages []struct{ ID, Name string }
+	}
+	call(ed, "get_file", map[string]any{"fileId": created.ID}, &newFile)
+	if newFile.Name != "Flow" || len(newFile.Pages) != 1 || newFile.Pages[0].Name != "Process" || newFile.Pages[0].ID != created.PageID {
+		t.Fatalf("created file = %+v, %+v", created, newFile)
+	}
+
 	// A viewer reads but cannot change, even with the write scope.
 	vi := connect(viewer, "mcp:write")
 	if text, isErr := call(vi, "find_nodes", map[string]any{"fileId": fid, "query": "welcome"}, nil); isErr || !strings.Contains(text, "Welcome") {
@@ -241,6 +255,9 @@ func TestOAuthAndTools(t *testing.T) {
 	}
 	if text, isErr := call(vi, "change_nodes", map[string]any{"fileId": fid, "operations": []any{map[string]any{"op": "createPage"}}}, nil); !isErr || !strings.Contains(text, "editor") {
 		t.Fatalf("viewer edit: %s", text)
+	}
+	if _, isErr := call(vi, "create_file", map[string]any{"projectId": project.ID.String()}, nil); !isErr {
+		t.Fatal("viewer created a file")
 	}
 	// A read-only grant does not see the write tools.
 	ro := connect(editor, "mcp:read")

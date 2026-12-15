@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import * as Y from 'yjs'
 import { FileDoc } from '../doc/file.ts'
-import { cachedSeq, forget, handle, run } from './docjs.ts'
+import { cachedSeq, forget, handle, run, type Op } from './docjs.ts'
 
 function seeded(): { file: FileDoc; log: Uint8Array[] } {
   const file = FileDoc.create()
@@ -86,11 +86,19 @@ describe('docjs', () => {
   })
 
   test('an empty file gets its first page', () => {
-    const out = handle([], { ops: [{ op: 'createPage', name: 'Second', ref: 'p' }], read: { kind: 'pages' } })
-    expect((out.result as { name: string }[]).map((p) => p.name)).toEqual(['Page 1', 'Second'])
-    const doc = new Y.Doc()
-    Y.applyUpdate(doc, out.update)
-    expect(new FileDoc(doc).pages()).toHaveLength(2)
+    const page = (op: Op) => {
+      const out = handle([], { ops: [op, { op: 'createPage', name: 'Next' }], read: { kind: 'pages' } })
+      const doc = new Y.Doc()
+      Y.applyUpdate(doc, out.update)
+      expect(new FileDoc(doc).pages()).toHaveLength(2)
+      return out
+    }
+    // Creating a page first makes that page the first one.
+    const named = page({ op: 'createPage', name: 'Flow', ref: 'p' })
+    const pages = named.result as { id: string; name: string }[]
+    expect(pages.map((p) => p.name)).toEqual(['Flow', 'Next'])
+    expect(named.created.p).toBe(pages[0].id)
+    expect((page({ op: 'createPage' }).result as { name: string }[]).map((p) => p.name)).toEqual(['Page 1', 'Next'])
   })
 
   test('no change, no update', () => {

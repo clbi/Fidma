@@ -16,7 +16,7 @@ func asErr[T error](err error, target *T) bool { return errors.As(err, target) }
 
 var registry = []Tool{
 	listFiles, getFile, getNodeTree, getNodes, findNodes, listComments,
-	changeNodes, addComment, replyComment,
+	createFile, changeNodes, addComment, replyComment,
 }
 
 // nodeHelp describes the document for tool descriptions.
@@ -275,6 +275,57 @@ var opSchema = map[string]any{
 	},
 	"required":             []string{"op"},
 	"additionalProperties": false,
+}
+
+var createFile = Tool{
+	Name:  "create_file",
+	Title: "Create file",
+	Needs: access.Editor,
+	Description: "Creates a design file in a project (projectId from list_files) with one empty page, and returns its id, the page's id and a link. " +
+		"Draw in it with change_nodes.",
+	Write: true,
+	Schema: object(map[string]any{
+		"projectId": str("The project to create the file in (from list_files)"),
+		"name":      str("The file's name; Untitled when left out"),
+		"pageName":  str("The first page's name; Page 1 when left out"),
+	}, "projectId"),
+	Run: func(ctx context.Context, env Env, args json.RawMessage) (any, error) {
+		var a struct {
+			ProjectID string `json:"projectId"`
+			Name      string `json:"name"`
+			PageName  string `json:"pageName"`
+		}
+		if err := decode(args, &a); err != nil {
+			return nil, err
+		}
+		if err := required("projectId", a.ProjectID); err != nil {
+			return nil, err
+		}
+		body := map[string]any{}
+		if a.Name != "" {
+			body["name"] = a.Name
+		}
+		raw, err := env.API.Call(ctx, "POST", "/projects/"+url.PathEscape(a.ProjectID)+"/files", body)
+		if err != nil {
+			return nil, err
+		}
+		var f struct {
+			ID        string `json:"id"`
+			Name      string `json:"name"`
+			ProjectID string `json:"projectId"`
+		}
+		if err := json.Unmarshal(raw, &f); err != nil {
+			return nil, err
+		}
+		// Seed the first page now, so the file opens with the page asked for
+		// and its id can be used right away.
+		res, err := env.Files.Edit(ctx, f.ID, []docjs.Op{{Op: "createPage", Name: a.PageName, Ref: "page"}}, nil)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"id": f.ID, "name": f.Name, "projectId": f.ProjectID, "pageId": res.Created["page"],
+			"link": fileLink(env, f.ID, "")}, nil
+	},
 }
 
 var changeNodes = Tool{
