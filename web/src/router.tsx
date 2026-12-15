@@ -8,6 +8,8 @@ import {
 import { EditorShell } from './editor/EditorShell.tsx'
 import { FileBrowser } from './files/FileBrowser.tsx'
 import { SetPassword } from './files/SetPassword.tsx'
+import { PresentView } from './output/present/PresentView.tsx'
+import { ShareRedeem } from './output/present/ShareRedeem.tsx'
 
 const rootRoute = createRootRoute({ component: Outlet })
 
@@ -51,7 +53,32 @@ const editorRoute = createRoute({
   },
 })
 
-const routeTree = rootRoute.addChildren([filesRoute, projectRoute, trashRoute, setPasswordRoute, editorRoute])
+const presentRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/present/$fileId',
+  validateSearch: (search: Record<string, unknown>): { node?: string } => (typeof search.node === 'string' ? { node: search.node } : {}),
+  component: function PresentPage() {
+    const { fileId } = presentRoute.useParams()
+    const { node } = presentRoute.useSearch()
+    return <PresentView key={fileId} fileId={fileId} startId={node} />
+  },
+})
+
+const shareRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/share/$token',
+  validateSearch: (search: Record<string, unknown>): { present?: boolean; node?: string } => ({
+    ...(search.present === 1 || search.present === '1' || search.present === true ? { present: true } : {}),
+    ...(typeof search.node === 'string' ? { node: search.node } : {}),
+  }),
+  component: function SharePage() {
+    const { token } = shareRoute.useParams()
+    const { present, node } = shareRoute.useSearch()
+    return <ShareRedeem token={token} present={present ?? false} node={node} />
+  },
+})
+
+const routeTree = rootRoute.addChildren([filesRoute, projectRoute, trashRoute, setPasswordRoute, editorRoute, presentRoute, shareRoute])
 
 export function createAppRouter(history?: RouterHistory) {
   return createRouter({ routeTree, history })
