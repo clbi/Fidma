@@ -57,6 +57,36 @@ type BackupRun struct {
 	DeletedAt  *time.Time    `json:"deletedAt"`
 }
 
+type Comment struct {
+	ID        uuid.UUID     `json:"id"`
+	ThreadID  uuid.UUID     `json:"threadId"`
+	AuthorID  uuid.NullUUID `json:"authorId"`
+	Body      string        `json:"body"`
+	CreatedAt time.Time     `json:"createdAt"`
+	EditedAt  *time.Time    `json:"editedAt"`
+}
+
+type CommentMention struct {
+	CommentID uuid.UUID `json:"commentId"`
+	UserID    uuid.UUID `json:"userId"`
+}
+
+type CommentThread struct {
+	ID         uuid.UUID     `json:"id"`
+	FileID     uuid.UUID     `json:"fileId"`
+	Number     int32         `json:"number"`
+	PageID     string        `json:"pageId"`
+	X          float64       `json:"x"`
+	Y          float64       `json:"y"`
+	NodeID     pgtype.Text   `json:"nodeId"`
+	OffsetX    float64       `json:"offsetX"`
+	OffsetY    float64       `json:"offsetY"`
+	CreatedBy  uuid.NullUUID `json:"createdBy"`
+	CreatedAt  time.Time     `json:"createdAt"`
+	ResolvedAt *time.Time    `json:"resolvedAt"`
+	ResolvedBy uuid.NullUUID `json:"resolvedBy"`
+}
+
 type File struct {
 	ID            uuid.UUID     `json:"id"`
 	ProjectID     uuid.UUID     `json:"projectId"`

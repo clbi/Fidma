@@ -1,4 +1,4 @@
-import { useCallback } from 'react'
+import { useCallback, useLayoutEffect, useRef } from 'react'
 import { Canvas2DRenderer, CanvasEngine, canvasMeasurer, ImageCache, SpatialIndex, unionRects, type Rect, type Viewport } from '../canvas'
 import type { FileDoc } from '../doc/file.ts'
 import type { NodeId, Vec2 } from '../doc/schema.ts'
@@ -44,6 +44,16 @@ export interface EditorCanvasProps {
   assets?: AssetStore
   /** Other people in the file (K-01), for files in a room. */
   presence?: Presence
+  /** Gets the live canvas once it is mounted, and null when it goes (comment pins, K-02). */
+  onCanvas?: (canvas: CanvasHandle | null) => void
+  /** A click with the comment tool: where, and the node under the pointer. */
+  onCommentAt?: (world: Vec2, nodeId: NodeId | null, pageId: NodeId) => void
+}
+
+/** What overlays on the canvas need from it. */
+export interface CanvasHandle {
+  engine: CanvasEngine
+  host: HTMLElement
 }
 
 /** Shortcuts that still work in a view-only file. */
@@ -62,7 +72,12 @@ interface Live {
  * The canvas of the open file: renders the first page, and routes pointer
  * input to the active tool. Pen, text and comment tools come later.
  */
-export function EditorCanvas({ file, selection, fileId, assets, presence }: EditorCanvasProps) {
+export function EditorCanvas({ file, selection, fileId, assets, presence, onCanvas, onCommentAt }: EditorCanvasProps) {
+  // Read through refs so new callbacks do not remount the canvas.
+  const callbacks = useRef({ onCanvas, onCommentAt })
+  useLayoutEffect(() => {
+    callbacks.current = { onCanvas, onCommentAt }
+  })
   const { store, shortcuts, actions } = useEditor()
 
   const mount = useCallback(
@@ -400,7 +415,7 @@ export function EditorCanvas({ file, selection, fileId, assets, presence }: Edit
 
       const updateCursor = () => {
         const name = store.get().tool
-        host.style.cursor = panning || name === 'hand' || readOnly() ? 'grab' : name === 'move' ? cursorFor(select.activeHandle, scene, selection.list) : 'crosshair'
+        host.style.cursor = name === 'comment' && !panning ? 'crosshair' : panning || name === 'hand' || readOnly() ? 'grab' : name === 'move' ? cursorFor(select.activeHandle, scene, selection.list) : 'crosshair'
       }
 
       const mac = isMac()
@@ -448,6 +463,13 @@ export function EditorCanvas({ file, selection, fileId, assets, presence }: Edit
             vectorDrag = true
             return
           }
+        }
+        // Comments are not part of the document, so they work in view-only files too.
+        if (store.get().tool === 'comment') {
+          const world = pointer(e).world
+          const hit = index.hitTestPoint(world, engine.pageId, { tolerance: 2 / engine.viewport.zoom })
+          callbacks.current.onCommentAt?.(world, hit, engine.pageId)
+          return
         }
         // A view-only file can be panned but not changed.
         if (store.get().tool === 'hand' || readOnly()) {
@@ -539,8 +561,10 @@ export function EditorCanvas({ file, selection, fileId, assets, presence }: Edit
         updateCursor()
       })
       updateCursor()
+      callbacks.current.onCanvas?.({ engine, host })
 
       return () => {
+        callbacks.current.onCanvas?.(null)
         removeShortcuts.forEach((remove) => remove())
         clipboard.dispose()
         removeImageShortcut()

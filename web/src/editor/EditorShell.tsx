@@ -1,8 +1,14 @@
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import type { FileDoc } from '../doc/file.ts'
 import { installSystems } from '../doc/systems/index.ts'
 import type { RoomClient, RoomState } from '../doc/room.ts'
 import type { Presence } from './presence.ts'
+import { anchorAt, pinPoint } from '../comments/anchor.ts'
+import { serverComments, type CommentApi } from '../comments/api.ts'
+import { CommentLayer } from '../comments/CommentLayer.tsx'
+import { CommentsPanel } from '../comments/CommentsPanel.tsx'
+import { CommentsStore } from '../comments/store.ts'
+import { type CanvasHandle } from './EditorCanvas.tsx'
 import { FileAssets, LocalAssetStore, ServerAssetStore } from './assets.ts'
 import { CanvasHost } from './CanvasHost.tsx'
 import { EditorProvider } from './context.tsx'
@@ -23,12 +29,14 @@ export interface EditorShellProps {
   openFile?: FileOpener
   /** Force macOS or other key handling; detected from the browser by default. */
   mac?: boolean
+  /** Comment calls; defaults to the server. */
+  comments?: CommentApi
 }
 
-export function EditorShell({ fileId, openFile = openEditorFile, mac }: EditorShellProps) {
+export function EditorShell({ fileId, openFile = openEditorFile, mac, comments = serverComments }: EditorShellProps) {
   return (
     <EditorProvider mac={mac}>
-      <Layout fileId={fileId} openFile={openFile} />
+      <Layout fileId={fileId} openFile={openFile} commentApi={comments} />
     </EditorProvider>
   )
 }
@@ -72,7 +80,7 @@ function useRoomState(room: RoomClient | undefined): RoomState | null {
   )
 }
 
-function Layout({ fileId, openFile }: { fileId: string; openFile: FileOpener }) {
+function Layout({ fileId, openFile, commentApi }: { fileId: string; openFile: FileOpener; commentApi: CommentApi }) {
   const { store } = useEditor()
   const showUI = useEditorState(store, (s) => s.showUI)
   const loaded = useOpenFile(fileId, openFile)
@@ -84,6 +92,29 @@ function Layout({ fileId, openFile }: { fileId: string; openFile: FileOpener }) 
   useEffect(() => {
     if (store.get().readOnly !== readOnly) store.set({ readOnly })
   }, [store, readOnly])
+  const tool = useEditorState(store, (s) => s.tool)
+  const [canvas, setCanvas] = useState<CanvasHandle | null>(null)
+  // Comments (K-02) belong to files on the server.
+  const comments = useMemo(() => (room ? new CommentsStore(commentApi, fileId, presence ?? null) : null), [room, commentApi, fileId, presence])
+  useEffect(() => {
+    if (!comments) return
+    comments.start()
+    return () => comments.stop()
+  }, [comments])
+  const onCommentAt = (world: { x: number; y: number }, nodeId: string | null, pageId: string) => {
+    if (!comments || !canvas) return
+    // A click away from an open thread or draft closes it first.
+    if (comments.current.open || comments.current.draft) {
+      comments.openThread(null)
+      return
+    }
+    comments.place(anchorAt(canvas.engine.scene, pageId, world, nodeId))
+  }
+  const showThread = (thread: { id: string; anchor: Parameters<typeof pinPoint>[1] }) => {
+    comments?.openThread(thread.id)
+    if (canvas && thread.anchor.pageId === canvas.engine.pageId) canvas.engine.viewport.centerOn(pinPoint(canvas.engine.scene, thread.anchor))
+  }
+  const commentMode = tool === 'comment' && comments !== null
   // Images stay in this browser and go to the server's asset storage when the file is there.
   const [assets] = useState(() => new FileAssets(new LocalAssetStore(), isServerFile(fileId) ? new ServerAssetStore(fileId) : null))
   // Thumbnails for the file browser come from the people who edit (O-02).
@@ -109,7 +140,18 @@ function Layout({ fileId, openFile }: { fileId: string; openFile: FileOpener }) 
       <div className="flex min-h-0 flex-1">
         {showUI && <LeftPanel file={loaded.status === 'ready' ? loaded.file : null} selection={selection} />}
         {loaded.status === 'ready' ? (
-          <EditorCanvas file={loaded.file} selection={selection} fileId={fileId} assets={assets} presence={presence} />
+          <div className="relative flex min-w-0 flex-1">
+            <EditorCanvas
+              file={loaded.file}
+              selection={selection}
+              fileId={fileId}
+              assets={assets}
+              presence={presence}
+              onCanvas={setCanvas}
+              onCommentAt={onCommentAt}
+            />
+            {comments && <CommentLayer store={comments} canvas={canvas} active={commentMode} me={presence?.snapshot.you?.userId ?? null} />}
+          </div>
         ) : (
           <div className="relative flex min-w-0 flex-1">
             <CanvasHost />
@@ -118,7 +160,8 @@ function Layout({ fileId, openFile }: { fileId: string; openFile: FileOpener }) 
             </p>
           </div>
         )}
-        {showUI && (
+        {showUI && commentMode && comments && <CommentsPanel store={comments} onShow={showThread} />}
+        {showUI && !commentMode && (
           <RightPanel
             file={loaded.status === 'ready' ? loaded.file : null}
             selection={selection}
