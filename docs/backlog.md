@@ -87,6 +87,7 @@ wave: a thread may start as soon as its own `Depends` are merged.
 | D-06 | Clipboard | Copy, cut, paste and paste-in-place inside and between files; paste SVG as vectors | D-02, C-06 |
 | F-09 | Asset storage | Images and fonts stored in Postgres or S3 (pluggable as ProWiki ADR 0009), content-addressed, size limits | F-07 |
 | F-10 | Backups | Scheduled encrypted backups and restore command (port from ProWiki) | F-03 |
+| F-11 | Settings in the app | Admins change SMTP, AI, MCP, backups, storage and sign-in in the app; saved in Postgres with secrets encrypted (FIDMA_SECRET_KEY); environment variables still win (as ProWiki sysconfig) | F-10 |
 | E-08 | Layers panel | Tree of nodes, rename, drag to reorder and reparent, lock, hide, expand to selection | E-03, D-05 |
 | E-09 | Properties panel | Position, size, rotation, fills, strokes, effects, corner radius, opacity, align and distribute, smart guides and snapping | E-03, C-04, C-07 |
 | K-01 | Presence and cursors | Avatars of people in the file, live cursors with names, selection outlines of others, follow a person | D-03 |
