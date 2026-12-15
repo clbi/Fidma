@@ -97,6 +97,7 @@ optional:
 | `selection` | Ids of the selected nodes |
 | `viewport` | `{x, y, width, height}`, the world rectangle the person sees, for following |
 | `color` | The person's colour as `#rrggbb`, picked by the client |
+| `following` | Client id of the person whose view this person follows, or null |
 
 ## Seeding
 
