@@ -11,6 +11,7 @@ import { ExportSection } from '../output/ExportSection.tsx'
 import { PrototypePanel } from '../output/prototype/PrototypePanel.tsx'
 import type { ImageUrls } from '../output/export/run.ts'
 import { AssistantPanel } from '../ai/AssistantPanel.tsx'
+import { InspectPanel } from '../output/inspect/InspectPanel.tsx'
 import { assistantApi as defaultAssistantApi, type AssistantApi } from '../ai/assistant.ts'
 import { useEffect, useState } from 'react'
 
@@ -53,7 +54,8 @@ function useAssistantEnabled(api: AssistantApi, fileId: string | undefined): boo
 
 // Design, prototype, inspect and history tabs. The design tab shows the
 // selection's properties (E-09); history lists versions of a server file (D-07);
-// the AI tab chats with the assistant about a server file (O-06).
+// inspect shows CSS, colours, text styles and assets (O-05); the AI tab
+// chats with the assistant about a server file (O-06).
 export function RightPanel({ file, selection, serverFileId, readOnly, versionApi, images, assistantApi = defaultAssistantApi }: RightPanelProps) {
   const { store, actions } = useEditor()
   const selected = useSelection(selection)
@@ -108,6 +110,8 @@ export function RightPanel({ file, selection, serverFileId, readOnly, versionApi
       <div role="tabpanel" className="flex-1 overflow-auto text-slate-400">
         {tab === 'assistant' && assistant && serverFileId ? (
           <AssistantPanel fileId={serverFileId} selection={selected} pageId={file?.pages()[0]?.id} api={assistantApi} />
+        ) : tab === 'inspect' && file ? (
+          <InspectPanel file={file} ids={selected} pageId={file.pages()[0]?.id} images={images} />
         ) : tab === 'history' && file && serverFileId ? (
           <HistoryPanel file={file} fileId={serverFileId} readOnly={readOnly} api={versionApi} />
         ) : tab === 'prototype' && file && file.pages()[0] ? (
