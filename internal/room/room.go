@@ -245,19 +245,8 @@ func (h *Hub) Rooms() int {
 func (h *Hub) join(ctx context.Context, r *room, c *conn, hi hello) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if !r.loaded {
-		lctx, cancel := context.WithTimeout(ctx, storeTimeout)
-		s, err := h.Store.Load(lctx, r.fileID)
-		cancel()
-		if err != nil {
-			return err
-		}
-		r.snapshot, r.snapSeq, r.tail, r.head = s.Snapshot, s.SnapshotSeq, s.Updates, s.Head()
-		r.tailBytes = 0
-		for _, u := range s.Updates {
-			r.tailBytes += len(u.Data)
-		}
-		r.loaded = true
+	if err := h.load(ctx, r); err != nil {
+		return err
 	}
 	c.clientID = hi.ClientID
 	seed := c.canEdit && r.head == 0 && len(r.snapshot) == 0 && r.seeder == nil
@@ -294,6 +283,26 @@ func (h *Hub) join(ctx context.Context, r *room, c *conn, hi hello) error {
 		}
 	}
 	c.queue([]byte{MsgSynced})
+	return nil
+}
+
+// load reads the file's log into r unless it has it; r.mu is held.
+func (h *Hub) load(ctx context.Context, r *room) error {
+	if r.loaded {
+		return nil
+	}
+	lctx, cancel := context.WithTimeout(ctx, storeTimeout)
+	s, err := h.Store.Load(lctx, r.fileID)
+	cancel()
+	if err != nil {
+		return err
+	}
+	r.snapshot, r.snapSeq, r.tail, r.head = s.Snapshot, s.SnapshotSeq, s.Updates, s.Head()
+	r.tailBytes = 0
+	for _, u := range s.Updates {
+		r.tailBytes += len(u.Data)
+	}
+	r.loaded = true
 	return nil
 }
 
