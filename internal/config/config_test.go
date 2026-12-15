@@ -161,3 +161,26 @@ func TestLoadAuth(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadAssets(t *testing.T) {
+	c, err := Load(env(map[string]string{"FIDMA_DATABASE_URL": "x"}))
+	if err != nil || c.AssetStorage != "db" || c.MaxImageBytes != 20<<20 || c.MaxFontBytes != 10<<20 {
+		t.Fatalf("defaults: %+v %v", c, err)
+	}
+	c, err = Load(env(map[string]string{"FIDMA_DATABASE_URL": "x", "FIDMA_S3_BUCKET": "b", "FIDMA_S3_ENDPOINT": "https://s3", "FIDMA_S3_ACCESS_KEY_ID": "k",
+		"FIDMA_S3_SECRET_ACCESS_KEY": "s", "FIDMA_S3_PATH_STYLE": "true", "FIDMA_MAX_IMAGE_MB": "5"}))
+	if err != nil || c.AssetStorage != "s3" || !c.S3.PathStyle || c.MaxImageBytes != 5<<20 {
+		t.Fatalf("s3: %+v %v", c, err)
+	}
+	for _, bad := range []map[string]string{
+		{"FIDMA_ASSET_STORAGE": "s3"},
+		{"FIDMA_ASSET_STORAGE": "ftp"},
+		{"FIDMA_S3_BUCKET": "b"},
+		{"FIDMA_MAX_FONT_MB": "0"},
+	} {
+		bad["FIDMA_DATABASE_URL"] = "x"
+		if _, err := Load(env(bad)); err == nil {
+			t.Errorf("%v: no error", bad)
+		}
+	}
+}
