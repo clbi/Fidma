@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/clbi/fidma/internal/access"
 	"github.com/clbi/fidma/internal/docjs"
 )
 
@@ -279,6 +280,7 @@ var opSchema = map[string]any{
 var changeNodes = Tool{
 	Name:  "change_nodes",
 	Title: "Change nodes",
+	Needs: access.Editor,
 	Description: "Creates, changes, moves and deletes nodes in a file, all at once (one undo step for people in the file, who see the change live). " +
 		"If an operation fails, nothing is changed. Returns the ids of created nodes by ref and the changed nodes' tree. " + nodeHelp,
 	Write: true,
@@ -311,6 +313,7 @@ var changeNodes = Tool{
 
 var addComment = Tool{
 	Name:        "add_comment",
+	Needs:       access.Commenter,
 	Title:       "Add comment",
 	Description: "Starts a comment thread on a file, pinned to a node (nodeId) or to a point on a page (pageId, x, y).",
 	Write:       true,
@@ -364,6 +367,7 @@ var addComment = Tool{
 
 var replyComment = Tool{
 	Name:        "reply_comment",
+	Needs:       access.Commenter,
 	Title:       "Reply to comment",
 	Description: "Replies in a comment thread.",
 	Write:       true,

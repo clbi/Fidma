@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/clbi/fidma/internal/access"
 	"github.com/clbi/fidma/internal/httpx"
 )
 
@@ -57,6 +58,9 @@ type Tool struct {
 	// Write is true for tools that change data. They can be turned off for
 	// MCP, need the mcp:write scope, and the assistant asks before running them.
 	Write bool
+	// Needs is the role on the file a write tool needs: the in-app
+	// assistant offers it only to users with that role on the open file.
+	Needs access.Role
 	// Schema is the JSON Schema of the arguments object.
 	Schema map[string]any
 	// Run executes the tool with the raw arguments object.
@@ -87,6 +91,18 @@ func Available(writes bool) []Tool {
 	var out []Tool
 	for _, t := range registry {
 		if !t.Write || writes {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// ForRole returns the tools for a user with role on the file at hand: read
+// tools, and write tools whose Needs the role meets.
+func ForRole(role access.Role) []Tool {
+	var out []Tool
+	for _, t := range registry {
+		if !t.Write || (role.Valid() && role.Can(t.Needs)) {
 			out = append(out, t)
 		}
 	}

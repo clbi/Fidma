@@ -96,6 +96,14 @@ under Connected apps. `FIDMA_MCP_ENABLED=false` turns it off,
 other client apps (comma-separated redirect URI patterns, `*` for a port or
 a path segment). See ADR 0005.
 
+The in-app assistant (the AI tab in the editor) needs a model:
+`FIDMA_AI_PROVIDER` (`anthropic` for the Claude API, or `openai` for OpenAI
+and OpenAI-compatible servers such as Ollama, vLLM or LiteLLM),
+`FIDMA_AI_MODEL` (for Claude, `claude-opus-5-5`), `FIDMA_AI_API_KEY`, and
+`FIDMA_AI_BASE_URL` for a gateway or compatible server. It acts as the
+signed-in user, and every change and comment it wants to make waits for the
+user to approve it. Viewers get a read-only assistant.
+
 `/healthz` answers while the process runs; `/readyz` also checks the
 database and fails while the server shuts down.
 

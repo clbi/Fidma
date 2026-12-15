@@ -958,12 +958,14 @@ export interface paths {
          * Send a turn to the assistant about this file and stream the answer
          * @description The client keeps the conversation and sends it with every turn. The
          *     answer streams as server-sent events: `text` (`{"delta"}`), `tool`
-         *     (`{"id", "name", "status", "input", "result"}`; status is `running`,
-         *     `done`, `failed` or `proposed`), `error` (`{"message"}`) and `done`
-         *     with the updated `messages` and, when tools that change the file wait
-         *     for the user, `pending`. To continue a pending turn, send the
-         *     messages, `pending` and `decisions` (tool use id to true or false).
-         *     Viewers get only the tools that read.
+         *     (`{"id", "name", "title", "status"}`; status is `running`, `done`,
+         *     `error` or `proposed`), `error` (`{"message"}`) and `done` with the
+         *     updated `messages`, `usage` and, when tools that change the file wait
+         *     for the user, `pending` (`{"results", "proposals"}`, each proposal
+         *     `{"toolUseId", "name", "title", "input", "summary"}`). To continue a
+         *     pending turn, send the messages, `pending` and `decisions` (tool use
+         *     id to true or false). Viewers get only the tools that read;
+         *     commenters also the comment tools.
          */
         post: operations["assistantChat"];
         delete?: never;
@@ -1519,21 +1521,31 @@ export interface components {
             role: "user" | "assistant";
             content: components["schemas"]["AssistantBlock"][];
         };
+        /**
+         * @description One part of a message; exactly one field is set. Send blocks back as
+         *     the `done` event returned them: `thinking` must reach the model
+         *     unchanged.
+         */
         AssistantBlock: {
-            /** @enum {string} */
-            type: "text" | "tool_use" | "tool_result";
             text?: string;
-            /** @description Tool use id (tool_use) */
-            id?: string;
-            /** @description Tool name (tool_use) */
-            name?: string;
-            /** @description Tool input (tool_use) */
-            input?: Record<string, never>;
-            /** @description The tool use this answers (tool_result) */
-            toolUseId?: string;
-            /** @description The result as text (tool_result) */
-            content?: string;
-            isError?: boolean;
+            toolUse?: {
+                id: string;
+                name: string;
+                input: Record<string, never>;
+            };
+            toolResult?: {
+                toolUseId: string;
+                /** @description The result as text */
+                content: string;
+                isError?: boolean;
+            };
+            /** @description The model's reasoning, kept for the next turn */
+            thinking?: {
+                provider: string;
+                text?: string;
+                signature?: string;
+                redacted?: string;
+            };
         };
         OAuthRequest: {
             clientId: string;
