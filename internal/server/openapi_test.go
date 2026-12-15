@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"regexp"
 	"slices"
@@ -11,6 +12,8 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/clbi/fidma/internal/apispec"
+	"github.com/clbi/fidma/internal/auth"
+	"github.com/clbi/fidma/internal/config"
 )
 
 type operation struct {
@@ -55,6 +58,13 @@ func specOperations(t *testing.T) map[string]operation {
 	return ops
 }
 
+// fullServer registers every package's routes, as cmd/fidma does.
+func fullServer() *Server {
+	s := New(Deps{})
+	auth.New(config.Config{LocalAccounts: true}, nil, slog.New(slog.DiscardHandler)).Register(s)
+	return s
+}
+
 var pathParam = regexp.MustCompile(`\{[^}]+\}`)
 
 func examplePath(p string) string {
@@ -72,7 +82,7 @@ func examplePath(p string) string {
 // marker when implementing one).
 func TestOpenAPIMatchesRoutes(t *testing.T) {
 	ops := specOperations(t)
-	s := New(Deps{})
+	s := fullServer()
 
 	for _, route := range s.routes {
 		route = pathParam.ReplaceAllString(route, "{}")

@@ -120,7 +120,7 @@ func (q *Queries) CreateTeam(ctx context.Context, arg CreateTeamParams) (Team, e
 const createUser = `-- name: CreateUser :one
 
 INSERT INTO users (email, name) VALUES ($1, $2)
-RETURNING id, email, name, avatar_url, created_at, updated_at, disabled_at
+RETURNING id, email, name, avatar_url, created_at, updated_at, disabled_at, is_admin, password_hash
 `
 
 type CreateUserParams struct {
@@ -141,6 +141,8 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DisabledAt,
+		&i.IsAdmin,
+		&i.PasswordHash,
 	)
 	return i, err
 }
@@ -167,7 +169,7 @@ func (q *Queries) GetFile(ctx context.Context, id uuid.UUID) (File, error) {
 }
 
 const getUserByEmail = `-- name: GetUserByEmail :one
-SELECT id, email, name, avatar_url, created_at, updated_at, disabled_at FROM users WHERE lower(email) = lower($1)
+SELECT id, email, name, avatar_url, created_at, updated_at, disabled_at, is_admin, password_hash FROM users WHERE lower(email) = lower($1)
 `
 
 func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error) {
@@ -181,6 +183,8 @@ func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DisabledAt,
+		&i.IsAdmin,
+		&i.PasswordHash,
 	)
 	return i, err
 }

@@ -10,6 +10,18 @@ import (
 	"github.com/google/uuid"
 )
 
+type AuditLog struct {
+	ID         int64         `json:"id"`
+	At         time.Time     `json:"at"`
+	ActorID    uuid.NullUUID `json:"actorId"`
+	Action     string        `json:"action"`
+	TargetType string        `json:"targetType"`
+	TargetID   string        `json:"targetId"`
+	Details    []byte        `json:"details"`
+	Ip         string        `json:"ip"`
+	RequestID  string        `json:"requestId"`
+}
+
 type File struct {
 	ID            uuid.UUID     `json:"id"`
 	ProjectID     uuid.UUID     `json:"projectId"`
@@ -41,6 +53,29 @@ type FileUpdate struct {
 	CreatedAt time.Time     `json:"createdAt"`
 }
 
+type LoginFailure struct {
+	Key string    `json:"key"`
+	At  time.Time `json:"at"`
+}
+
+type OidcState struct {
+	State      string    `json:"state"`
+	Provider   string    `json:"provider"`
+	Nonce      string    `json:"nonce"`
+	Verifier   string    `json:"verifier"`
+	RedirectTo string    `json:"redirectTo"`
+	ExpiresAt  time.Time `json:"expiresAt"`
+}
+
+type PasswordToken struct {
+	TokenHash []byte        `json:"tokenHash"`
+	UserID    uuid.UUID     `json:"userId"`
+	Purpose   string        `json:"purpose"`
+	CreatedBy uuid.NullUUID `json:"createdBy"`
+	CreatedAt time.Time     `json:"createdAt"`
+	ExpiresAt time.Time     `json:"expiresAt"`
+}
+
 type Project struct {
 	ID        uuid.UUID     `json:"id"`
 	TeamID    uuid.UUID     `json:"teamId"`
@@ -49,6 +84,16 @@ type Project struct {
 	CreatedAt time.Time     `json:"createdAt"`
 	UpdatedAt time.Time     `json:"updatedAt"`
 	TrashedAt *time.Time    `json:"trashedAt"`
+}
+
+type Session struct {
+	TokenHash  []byte    `json:"tokenHash"`
+	UserID     uuid.UUID `json:"userId"`
+	CreatedAt  time.Time `json:"createdAt"`
+	LastSeenAt time.Time `json:"lastSeenAt"`
+	ExpiresAt  time.Time `json:"expiresAt"`
+	UserAgent  string    `json:"userAgent"`
+	Ip         string    `json:"ip"`
 }
 
 type Team struct {
@@ -60,11 +105,20 @@ type Team struct {
 }
 
 type User struct {
-	ID         uuid.UUID  `json:"id"`
-	Email      string     `json:"email"`
-	Name       string     `json:"name"`
-	AvatarUrl  string     `json:"avatarUrl"`
-	CreatedAt  time.Time  `json:"createdAt"`
-	UpdatedAt  time.Time  `json:"updatedAt"`
-	DisabledAt *time.Time `json:"disabledAt"`
+	ID           uuid.UUID  `json:"id"`
+	Email        string     `json:"email"`
+	Name         string     `json:"name"`
+	AvatarUrl    string     `json:"avatarUrl"`
+	CreatedAt    time.Time  `json:"createdAt"`
+	UpdatedAt    time.Time  `json:"updatedAt"`
+	DisabledAt   *time.Time `json:"disabledAt"`
+	IsAdmin      bool       `json:"isAdmin"`
+	PasswordHash *string    `json:"-"`
+}
+
+type UserIdentity struct {
+	Provider  string    `json:"provider"`
+	Subject   string    `json:"subject"`
+	UserID    uuid.UUID `json:"userId"`
+	CreatedAt time.Time `json:"createdAt"`
 }

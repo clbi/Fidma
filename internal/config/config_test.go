@@ -101,3 +101,63 @@ func TestValidIdentifier(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadAuth(t *testing.T) {
+	base := map[string]string{"FIDMA_DATABASE_URL": "postgres://x"}
+	c, err := Load(env(base))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !c.LocalAccounts || len(c.OIDCProviders) != 0 || c.SessionTTL != 7*24*time.Hour {
+		t.Errorf("auth defaults = %+v", c)
+	}
+
+	vars := map[string]string{
+		"FIDMA_DATABASE_URL":             "postgres://x",
+		"FIDMA_OIDC_PROVIDERS":           "entra, kc",
+		"FIDMA_OIDC_ENTRA_TENANT_ID":     "tid",
+		"FIDMA_OIDC_ENTRA_CLIENT_ID":     "a",
+		"FIDMA_OIDC_ENTRA_CLIENT_SECRET": "b",
+		"FIDMA_OIDC_KC_TYPE":             "keycloak",
+		"FIDMA_OIDC_KC_ISSUER":           "https://kc.example.com/realms/x/",
+		"FIDMA_OIDC_KC_CLIENT_ID":        "c",
+		"FIDMA_OIDC_KC_CLIENT_SECRET":    "d",
+		"FIDMA_OIDC_KC_SCOPES":           "openid,email",
+		"FIDMA_BOOTSTRAP_ADMIN_EMAIL":    "admin@example.com",
+		"FIDMA_SESSION_TTL":              "8h",
+	}
+	c, err = Load(env(vars))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.LocalAccounts {
+		t.Error("local accounts should default to off with providers")
+	}
+	if len(c.OIDCProviders) != 2 {
+		t.Fatalf("providers = %+v", c.OIDCProviders)
+	}
+	e, k := c.OIDCProviders[0], c.OIDCProviders[1]
+	if e.Issuer != "https://login.microsoftonline.com/tid/v2.0" || e.Name != "Microsoft" || !e.TrustEmail {
+		t.Errorf("entra = %+v", e)
+	}
+	if k.Issuer != "https://kc.example.com/realms/x" || k.Name != "Keycloak" || k.TrustEmail || strings.Join(k.Scopes, " ") != "openid email" {
+		t.Errorf("keycloak = %+v", k)
+	}
+	if c.BootstrapAdminEmail != "admin@example.com" || c.SessionTTL != 8*time.Hour {
+		t.Errorf("config = %+v", c)
+	}
+
+	for _, bad := range []map[string]string{
+		{"FIDMA_OIDC_PROVIDERS": "x", "FIDMA_OIDC_X_TYPE": "saml"},
+		{"FIDMA_OIDC_PROVIDERS": "generic", "FIDMA_OIDC_GENERIC_ISSUER": "https://a"},
+		{"FIDMA_OIDC_PROVIDERS": "entra", "FIDMA_OIDC_ENTRA_CLIENT_ID": "a", "FIDMA_OIDC_ENTRA_CLIENT_SECRET": "b"},
+		{"FIDMA_OIDC_PROVIDERS": "Bad-Id"},
+		{"FIDMA_SESSION_TTL": "1s"},
+		{"FIDMA_BOOTSTRAP_ADMIN_EMAIL": "nobody"},
+	} {
+		bad["FIDMA_DATABASE_URL"] = "postgres://x"
+		if _, err := Load(env(bad)); err == nil {
+			t.Errorf("%v: no error", bad)
+		}
+	}
+}

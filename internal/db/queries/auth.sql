@@ -1,0 +1,98 @@
+-- Sign-in, sessions and accounts (internal/auth).
+
+-- name: GetUser :one
+SELECT * FROM users WHERE id = $1;
+
+-- name: CreateUserWithRole :one
+INSERT INTO users (email, name, is_admin) VALUES (@email, @name, @is_admin)
+RETURNING *;
+
+-- name: SetUserAdmin :exec
+UPDATE users SET is_admin = @is_admin, updated_at = now() WHERE id = @id AND is_admin <> @is_admin;
+
+-- name: UpdateUserProfile :one
+UPDATE users SET email = @email, name = @name, updated_at = now()
+WHERE id = @id
+RETURNING *;
+
+-- name: SearchUsers :many
+SELECT * FROM users
+WHERE disabled_at IS NULL
+  AND (@q::text = '' OR name ILIKE '%' || @q || '%' OR email ILIKE '%' || @q || '%')
+ORDER BY lower(name), lower(email)
+LIMIT @max_rows;
+
+-- name: CountAdmins :one
+SELECT count(*) FROM users WHERE is_admin AND disabled_at IS NULL;
+
+-- name: SetPasswordHash :exec
+UPDATE users SET password_hash = @password_hash, updated_at = now() WHERE id = @id;
+
+-- name: GetUserByIdentity :one
+SELECT u.* FROM users u
+JOIN user_identities i ON i.user_id = u.id
+WHERE i.provider = @provider AND i.subject = @subject;
+
+-- name: HasIdentity :one
+SELECT EXISTS (SELECT 1 FROM user_identities WHERE user_id = @user_id);
+
+-- name: LinkIdentity :exec
+INSERT INTO user_identities (provider, subject, user_id) VALUES (@provider, @subject, @user_id);
+
+-- name: CreateSession :exec
+INSERT INTO sessions (token_hash, user_id, expires_at, user_agent, ip)
+VALUES (@token_hash, @user_id, @expires_at, @user_agent, @ip);
+
+-- name: TouchSession :one
+-- Returns the session's user and extends the session at most once a minute
+-- (sliding expiry).
+UPDATE sessions SET
+    last_seen_at = CASE WHEN last_seen_at < now() - interval '1 minute' THEN now() ELSE last_seen_at END,
+    expires_at   = CASE WHEN last_seen_at < now() - interval '1 minute' THEN @new_expires_at ELSE expires_at END
+WHERE token_hash = @token_hash AND expires_at > now()
+RETURNING user_id;
+
+-- name: DeleteSession :exec
+DELETE FROM sessions WHERE token_hash = $1;
+
+-- name: DeleteUserSessionsExcept :exec
+DELETE FROM sessions WHERE user_id = @user_id AND token_hash <> @keep;
+
+-- name: CreatePasswordToken :exec
+INSERT INTO password_tokens (token_hash, user_id, purpose, created_by, expires_at)
+VALUES (@token_hash, @user_id, @purpose, @created_by, @expires_at);
+
+-- name: DeleteUserPasswordTokens :exec
+DELETE FROM password_tokens WHERE user_id = $1;
+
+-- name: TakePasswordToken :one
+-- Uses up a password token: it works once.
+DELETE FROM password_tokens WHERE token_hash = $1 AND expires_at > now()
+RETURNING user_id, purpose;
+
+-- name: CreateOIDCState :exec
+INSERT INTO oidc_states (state, provider, nonce, verifier, redirect_to, expires_at)
+VALUES (@state, @provider, @nonce, @verifier, @redirect_to, @expires_at);
+
+-- name: TakeOIDCState :one
+DELETE FROM oidc_states WHERE state = @state AND provider = @provider AND expires_at > now()
+RETURNING nonce, verifier, redirect_to;
+
+-- name: RecordLoginFailure :exec
+INSERT INTO login_failures (key) VALUES ($1);
+
+-- name: CountLoginFailures :one
+SELECT count(*) FROM login_failures WHERE key = @key AND at > @since;
+
+-- name: ClearLoginFailures :exec
+DELETE FROM login_failures WHERE key = $1;
+
+-- name: DeleteExpiredAuthState :exec
+WITH s AS (DELETE FROM sessions WHERE expires_at < now()),
+     t AS (DELETE FROM password_tokens WHERE expires_at < now()),
+     o AS (DELETE FROM oidc_states WHERE expires_at < now())
+DELETE FROM login_failures WHERE at < now() - interval '1 day';
+
+-- name: InsertAudit :exec
+INSERT INTO audit_log (actor_id, action, target_type, target_id, details, ip, request_id)
+VALUES (@actor_id, @action, @target_type, @target_id, @details, @ip, @request_id);

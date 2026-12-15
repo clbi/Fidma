@@ -24,8 +24,9 @@ type Deps struct {
 	// Frontend serves the single-page app for every path the server does
 	// not handle itself.
 	Frontend http.Handler
-	// DevMode relaxes production-only behaviour.
-	DevMode bool
+	// Authenticate identifies the user of API and sign-in requests (the
+	// auth service's middleware). Nil leaves every request anonymous.
+	Authenticate func(http.Handler) http.Handler
 }
 
 // Server is Fidma's HTTP handler.
@@ -46,10 +47,13 @@ func New(deps Deps) *Server {
 	if deps.Frontend == nil {
 		deps.Frontend = http.NotFoundHandler()
 	}
+	if deps.Authenticate == nil {
+		deps.Authenticate = func(h http.Handler) http.Handler { return h }
+	}
 	s := &Server{deps: deps, mux: http.NewServeMux(), api: http.NewServeMux()}
 	s.mux.HandleFunc("GET /healthz", s.healthz)
 	s.mux.HandleFunc("GET /readyz", s.readyz)
-	s.mux.Handle("/api/", http.HandlerFunc(s.serveAPI))
+	s.mux.Handle("/api/", deps.Authenticate(http.HandlerFunc(s.serveAPI)))
 	s.mux.Handle("/", deps.Frontend)
 
 	// API routes, as described in internal/apispec/openapi.yaml.
@@ -66,6 +70,12 @@ func New(deps Deps) *Server {
 func (s *Server) HandleAPI(pattern string, h http.HandlerFunc) {
 	s.api.HandleFunc(pattern, h)
 	s.routes = append(s.routes, pattern)
+}
+
+// Handle registers a browser route outside the API, such as the sign-in
+// redirects under /auth/. It runs behind Authenticate like the API.
+func (s *Server) Handle(pattern string, h http.Handler) {
+	s.mux.Handle(pattern, s.deps.Authenticate(h))
 }
 
 // serveAPI dispatches /api/ requests and turns the mux's plain-text 404 and
