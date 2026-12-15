@@ -12,6 +12,11 @@
  *   doc.getArray('pages') ordered list of page node ids
  *   doc.getMap('nodes')  Y.Map<NodeId, Y.Map<unknown>>, one map per node;
  *                        its keys are the fields of the node types below
+ *   doc.getMap('styles')               Y.Map<StyleId, Style>          (S-05)
+ *   doc.getMap('variables')            Y.Map<VariableId, Variable>    (S-05)
+ *   doc.getMap('variableCollections')  Y.Map<id, VariableCollection>  (S-05)
+ *   doc.getMap('libraries')            Y.Map<fileId, LibrarySnapshot> (S-06)
+ *                        records are plain JSON values, replaced whole
  *
  * Field values in a node map are plain JSON values. Compound values (fills,
  * strokes, effects, vector networks, text runs, overrides) are replaced whole,
@@ -33,7 +38,19 @@ export const DOC_KEYS = {
   meta: 'meta',
   pages: 'pages',
   nodes: 'nodes',
+  styles: 'styles',
+  variables: 'variables',
+  variableCollections: 'variableCollections',
+  libraries: 'libraries',
 } as const
+
+/**
+ * The shared maps that hold records (styles, variables, libraries) rather
+ * than nodes. Each value is one plain JSON record with an `id`, replaced
+ * whole on every write.
+ */
+export const RECORD_KEYS = ['styles', 'variables', 'variableCollections', 'libraries'] as const
+export type RecordKey = (typeof RECORD_KEYS)[number]
 
 // ---------------------------------------------------------------------------
 // Basic values
@@ -252,6 +269,220 @@ export interface ParagraphStyle {
 }
 
 // ---------------------------------------------------------------------------
+// Constraints and auto layout (S-03, S-04)
+// ---------------------------------------------------------------------------
+
+/**
+ * How a child follows its parent frame when the frame is resized: keep the
+ * distance to the left/top (min), to the right/bottom (max), stay centred,
+ * keep both distances (stretch), or scale with the frame.
+ */
+export type ConstraintType = 'min' | 'max' | 'center' | 'stretch' | 'scale'
+
+export interface Constraints {
+  horizontal: ConstraintType
+  vertical: ConstraintType
+}
+
+/** Direction of an auto layout frame; 'none' is a plain frame. */
+export type LayoutMode = 'none' | 'horizontal' | 'vertical'
+/** Placement of children along the layout direction. */
+export type LayoutAlign = 'min' | 'center' | 'max' | 'space-between'
+/** Placement of children across the layout direction. */
+export type LayoutCounterAlign = 'min' | 'center' | 'max'
+/**
+ * Size of a node in one axis: fixed, hug its content (auto layout frames
+ * and text), or fill the space of its auto layout parent.
+ */
+export type LayoutSizing = 'fixed' | 'hug' | 'fill'
+/** Whether a child of an auto layout frame takes part in the layout. */
+export type LayoutPositioning = 'auto' | 'absolute'
+
+/** Fields of nodes that can lay out their children automatically. */
+export interface AutoLayoutFields {
+  layoutMode: LayoutMode
+  /** Wrap children onto new rows (horizontal layouts only). */
+  layoutWrap: boolean
+  /** Gap between children along the layout direction. */
+  itemSpacing: number
+  /** Gap between wrapped rows. */
+  counterAxisSpacing: number
+  paddingTop: number
+  paddingRight: number
+  paddingBottom: number
+  paddingLeft: number
+  primaryAxisAlignItems: LayoutAlign
+  counterAxisAlignItems: LayoutCounterAlign
+}
+
+/** A layout grid drawn over a frame (S-05 grid styles). */
+export interface LayoutGrid {
+  pattern: 'grid' | 'columns' | 'rows'
+  /** Cell size for grids; column or row size when alignment is not stretch. */
+  sectionSize: number
+  /** Number of columns or rows. */
+  count: number
+  gutterSize: number
+  /** Margin from the frame edge (min, max) or offset (center). */
+  offset: number
+  alignment: 'min' | 'center' | 'max' | 'stretch'
+  color: Color
+  visible: boolean
+}
+
+// ---------------------------------------------------------------------------
+// Styles and variables (S-05)
+// ---------------------------------------------------------------------------
+
+export type StyleId = string
+export type VariableId = string
+
+export type StyleType = 'fill' | 'text' | 'effect' | 'grid'
+
+interface BaseStyle {
+  id: StyleId
+  type: StyleType
+  /** Slash separated, for grouping: "Brand/Primary". */
+  name: string
+  description: string
+  /** Order in style lists. */
+  index: FractionalIndex
+}
+
+/** Paints, used as a node's fills or strokes. */
+export interface PaintStyle extends BaseStyle {
+  type: 'fill'
+  paints: Paint[]
+}
+
+export interface TypeStyle extends BaseStyle {
+  type: 'text'
+  style: TextStyle
+}
+
+export interface EffectStyle extends BaseStyle {
+  type: 'effect'
+  effects: Effect[]
+}
+
+export interface GridStyle extends BaseStyle {
+  type: 'grid'
+  grids: LayoutGrid[]
+}
+
+export type Style = PaintStyle | TypeStyle | EffectStyle | GridStyle
+
+export type VariableType = 'color' | 'number' | 'string' | 'boolean'
+
+/** A value that points at another variable. */
+export interface VariableAlias {
+  type: 'alias'
+  id: VariableId
+}
+
+export type VariableValue = Color | number | string | boolean | VariableAlias
+
+export interface VariableMode {
+  id: string
+  name: string
+}
+
+/** A group of variables that share modes (Light, Dark). */
+export interface VariableCollection {
+  id: string
+  name: string
+  modes: VariableMode[]
+  defaultModeId: string
+  index: FractionalIndex
+}
+
+export interface Variable {
+  id: VariableId
+  name: string
+  collectionId: string
+  type: VariableType
+  /** One value per mode of the collection. */
+  valuesByMode: Record<string, VariableValue>
+  description: string
+  index: FractionalIndex
+}
+
+/**
+ * Fields a variable can be bound to (`boundVariables`): a node field such as
+ * `width`, `opacity`, `itemSpacing`, `characters` or `visible`, or
+ * `fills/<i>` and `strokes/<i>` for the colour of a solid paint.
+ */
+export type BoundVariables = Record<string, VariableId>
+
+// ---------------------------------------------------------------------------
+// Components (S-01, S-02)
+// ---------------------------------------------------------------------------
+
+/**
+ * Separator in the paths of instance overrides and in the ids of nodes
+ * derived from an instance: the node `b` inside the nested instance `a` of
+ * the instance `I` is shown as `I;a;b`, and its override key is `a;b`.
+ * Stored node ids never contain it.
+ */
+export const INSTANCE_PATH_SEPARATOR = ';'
+
+/** Whether an id names a node derived from an instance (never stored). */
+export function isDerivedId(id: NodeId): boolean {
+  return id.includes(INSTANCE_PATH_SEPARATOR)
+}
+
+export type ComponentPropertyType = 'boolean' | 'text' | 'instance-swap' | 'variant'
+
+export interface ComponentPropertyDefinition {
+  type: ComponentPropertyType
+  /** boolean for boolean, the text for text, a component id for instance swap, an option for variant. */
+  defaultValue: string | boolean
+  /** The options of a variant property, in order. */
+  variantOptions?: string[]
+}
+
+/** Properties of a component or component set, by name. */
+export type ComponentPropertyDefinitions = Record<string, ComponentPropertyDefinition>
+
+/** Which component property drives a field of a node inside a component. */
+export interface ComponentPropertyReferences {
+  visible?: string
+  characters?: string
+  /** For nested instances: an instance-swap property. */
+  mainComponent?: string
+}
+
+// ---------------------------------------------------------------------------
+// Libraries (S-06)
+// ---------------------------------------------------------------------------
+
+/**
+ * What a file published as a library, copied into a file that uses it, so
+ * instances and styles from the library render without the network.
+ */
+export interface LibrarySnapshot {
+  /** The library file. */
+  id: string
+  name: string
+  /** Increases with every publish. */
+  version: number
+  publishedAt: string
+  /** Published components and component sets with every node under them. */
+  nodes: SceneNode[]
+  styles: Style[]
+  variables: Variable[]
+  variableCollections: VariableCollection[]
+}
+
+/** The record types held in each record map. */
+export interface RecordTypes {
+  styles: Style
+  variables: Variable
+  variableCollections: VariableCollection
+  libraries: LibrarySnapshot
+}
+
+// ---------------------------------------------------------------------------
 // Nodes
 // ---------------------------------------------------------------------------
 
@@ -314,6 +545,20 @@ export interface SceneFields {
   isMask: boolean
   effects: Effect[]
   exportSettings: ExportSetting[]
+  /** How the node follows its parent frame when that is resized (S-04). */
+  constraints: Constraints
+  /** Inside an auto layout frame: in the flow, or placed freely (S-03). */
+  layoutPositioning: LayoutPositioning
+  layoutSizingHorizontal: LayoutSizing
+  layoutSizingVertical: LayoutSizing
+  /** Shared effect style; effects follow it while set (S-05). */
+  effectStyleId: StyleId | null
+  /** Fields bound to variables (S-05). */
+  boundVariables: BoundVariables
+  /** Variable modes chosen for this node and its descendants, by collection id. */
+  explicitVariableModes: Record<string, string>
+  /** Inside a component: fields driven by component properties (S-02). */
+  componentPropertyReferences: ComponentPropertyReferences | null
 }
 
 /** Fields of nodes that are drawn with fills and strokes. */
@@ -326,6 +571,9 @@ export interface GeometryFields {
   strokeJoin: StrokeJoin
   /** Dash and gap lengths; empty for a solid stroke. */
   strokeDashes: number[]
+  /** Shared paint styles; fills and strokes follow them while set (S-05). */
+  fillStyleId: StyleId | null
+  strokeStyleId: StyleId | null
 }
 
 export interface CornerFields {
@@ -335,9 +583,11 @@ export interface CornerFields {
   cornerSmoothing: number
 }
 
-/** Fields of nodes that hold children and can clip them. */
-export interface ContainerFields {
+/** Fields of frame-like nodes: they clip, lay out and show grids. */
+export interface ContainerFields extends AutoLayoutFields {
   clipsContent: boolean
+  layoutGrids: LayoutGrid[]
+  gridStyleId: StyleId | null
 }
 
 export interface FrameNode extends BaseNode, SceneFields, GeometryFields, CornerFields, ContainerFields {
@@ -396,6 +646,8 @@ export interface TextNode extends BaseNode, SceneFields, GeometryFields {
   textAlign: TextAlign
   textVerticalAlign: TextVerticalAlign
   autoResize: TextAutoResize
+  /** Shared text style; `style` follows it while set (S-05). */
+  textStyleId: StyleId | null
 }
 
 /** A placed image: a rectangle whose fill is an image paint. */
@@ -406,18 +658,25 @@ export interface ImageNode extends BaseNode, SceneFields, GeometryFields, Corner
 export interface ComponentNode extends BaseNode, SceneFields, GeometryFields, CornerFields, ContainerFields {
   type: 'component'
   description: string
+  /** Boolean, text and instance-swap properties (in a set, the set holds them). */
+  componentPropertyDefinitions: ComponentPropertyDefinitions
+  /** In a component set: this variant's value of each variant property. */
+  variantProperties: Record<string, string> | null
 }
 
 /** A frame that holds the variants (components) of one component set. */
 export interface ComponentSetNode extends BaseNode, SceneFields, GeometryFields, CornerFields, ContainerFields {
   type: 'component-set'
   description: string
+  /** Variant properties and the properties every variant shares. */
+  componentPropertyDefinitions: ComponentPropertyDefinitions
 }
 
 /**
  * Overrides of an instance, keyed by the path of node ids from the main
- * component down to the overridden node ("" is the instance itself), then by
- * field name. Design systems (S-01) define which fields can be overridden.
+ * component down to the overridden node ("" is the instance itself), joined
+ * with INSTANCE_PATH_SEPARATOR, then by field name. Design systems (S-01)
+ * define which fields can be overridden.
  */
 export type InstanceOverrides = Record<string, Record<string, unknown>>
 
@@ -428,6 +687,8 @@ export interface InstanceNode extends BaseNode, SceneFields, GeometryFields, Cor
   /** Library file id when the component comes from a library; null for this file. */
   componentFileId: string | null
   overrides: InstanceOverrides
+  /** Values of the component's properties, by name; missing ones use the defaults (S-02). */
+  componentProperties: Record<string, string | boolean>
 }
 
 export type SceneNode =
@@ -451,7 +712,9 @@ export type NodeOfType<T extends NodeType> = Extract<FidmaNode, { type: T }>
 
 /**
  * Node types that may have children. An instance has none of its own: its
- * content comes from the main component, changed by its overrides.
+ * content comes from the main component, changed by its overrides. Readers
+ * may derive that content as nodes with ids made by INSTANCE_PATH_SEPARATOR
+ * and the instance as parent (S-01); buildTree accepts them.
  */
 export const CONTAINER_TYPES: ReadonlySet<NodeType> = new Set<NodeType>([
   'page',
@@ -514,6 +777,14 @@ const sceneDefaults: SceneFields = {
   isMask: false,
   effects: [],
   exportSettings: [],
+  constraints: { horizontal: 'min', vertical: 'min' },
+  layoutPositioning: 'auto',
+  layoutSizingHorizontal: 'fixed',
+  layoutSizingVertical: 'fixed',
+  effectStyleId: null,
+  boundVariables: {},
+  explicitVariableModes: {},
+  componentPropertyReferences: null,
 }
 
 const geometryDefaults: GeometryFields = {
@@ -524,9 +795,27 @@ const geometryDefaults: GeometryFields = {
   strokeCap: 'none',
   strokeJoin: 'miter',
   strokeDashes: [],
+  fillStyleId: null,
+  strokeStyleId: null,
 }
 
 const cornerDefaults: CornerFields = { cornerRadius: 0, cornerSmoothing: 0 }
+
+const containerDefaults: ContainerFields = {
+  clipsContent: true,
+  layoutMode: 'none',
+  layoutWrap: false,
+  itemSpacing: 0,
+  counterAxisSpacing: 0,
+  paddingTop: 0,
+  paddingRight: 0,
+  paddingBottom: 0,
+  paddingLeft: 0,
+  primaryAxisAlignItems: 'min',
+  counterAxisAlignItems: 'min',
+  layoutGrids: [],
+  gridStyleId: null,
+}
 
 type Defaults<T extends FidmaNode> = Omit<T, 'id' | 'type' | 'parentId' | 'index'>
 
@@ -542,9 +831,9 @@ export const NODE_DEFAULTS: { [T in NodeType]: Defaults<NodeOfType<T>> } = {
     ...sceneDefaults,
     ...geometryDefaults,
     ...cornerDefaults,
+    ...containerDefaults,
     name: 'Frame',
     fills: [solid(WHITE)],
-    clipsContent: true,
   },
   group: { ...baseDefaults, ...sceneDefaults, name: 'Group' },
   rectangle: {
@@ -618,6 +907,7 @@ export const NODE_DEFAULTS: { [T in NodeType]: Defaults<NodeOfType<T>> } = {
     textAlign: 'left',
     textVerticalAlign: 'top',
     autoResize: 'width',
+    textStyleId: null,
   },
   image: { ...baseDefaults, ...sceneDefaults, ...geometryDefaults, ...cornerDefaults, name: 'Image' },
   component: {
@@ -625,30 +915,34 @@ export const NODE_DEFAULTS: { [T in NodeType]: Defaults<NodeOfType<T>> } = {
     ...sceneDefaults,
     ...geometryDefaults,
     ...cornerDefaults,
+    ...containerDefaults,
     name: 'Component',
     fills: [solid(WHITE)],
-    clipsContent: true,
     description: '',
+    componentPropertyDefinitions: {},
+    variantProperties: null,
   },
   'component-set': {
     ...baseDefaults,
     ...sceneDefaults,
     ...geometryDefaults,
     ...cornerDefaults,
+    ...containerDefaults,
     name: 'Component set',
-    clipsContent: true,
     description: '',
+    componentPropertyDefinitions: {},
   },
   instance: {
     ...baseDefaults,
     ...sceneDefaults,
     ...geometryDefaults,
     ...cornerDefaults,
+    ...containerDefaults,
     name: 'Instance',
-    clipsContent: true,
     componentId: '',
     componentFileId: null,
     overrides: {},
+    componentProperties: {},
   },
 }
 
@@ -806,7 +1100,7 @@ export interface NodeTree {
  *    id order. With no page at all, there is no tree to attach nodes to and
  *    every scene node is dropped.
  * 2. A scene node whose parent is missing, is itself, or cannot have
- *    children is an orphan.
+ *    children is an orphan. An instance holds only derived nodes (S-01).
  * 3. A cycle is broken at its member with the smallest id, which becomes an
  *    orphan; the other members keep their parents.
  * 4. Orphans are placed on the first page, at their stored index.
@@ -845,7 +1139,7 @@ export function buildTree(entries: Iterable<TreeEntry>, pageIds: readonly NodeId
     const parentId = entry.parentId
     if (parentId === null || parentId === entry.id) return null
     const parent = byId.get(parentId)
-    if (!parent || !canHaveChildren(parent.type)) return null
+    if (!parent || !(canHaveChildren(parent.type) || (parent.type === 'instance' && isDerivedId(entry.id)))) return null
     return parentId
   }
 

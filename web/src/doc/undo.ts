@@ -6,7 +6,7 @@
  * it and restored on undo and redo.
  */
 import * as Y from 'yjs'
-import { DOC_KEYS } from './schema.ts'
+import { DOC_KEYS, RECORD_KEYS } from './schema.ts'
 import type { FileDoc } from './file.ts'
 
 export interface UndoOptions<S> {
@@ -41,7 +41,11 @@ export class FileUndo<S = unknown> {
     this.getSelection = options.getSelection
     this.setSelection = options.setSelection
     const doc = file.ydoc
-    this.manager = new Y.UndoManager([doc.getMap(DOC_KEYS.nodes), doc.getArray(DOC_KEYS.pages)], {
+    this.manager = new Y.UndoManager([
+      doc.getMap(DOC_KEYS.nodes),
+      doc.getArray(DOC_KEYS.pages),
+      ...RECORD_KEYS.map((key) => doc.getMap(DOC_KEYS[key])),
+    ], {
       trackedOrigins: new Set([file.localOrigin]),
       // Separate writes are separate steps; groups merge explicitly.
       captureTimeout: 0,
