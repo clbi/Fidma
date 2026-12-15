@@ -9,7 +9,17 @@ export interface DrawCall {
   op: string
   args: unknown[]
   /** Style state at the time of a fill or stroke. */
-  style?: { fillStyle?: unknown; strokeStyle?: unknown; globalAlpha: number; lineWidth?: number; composite?: string }
+  style?: {
+    fillStyle?: unknown
+    strokeStyle?: unknown
+    globalAlpha: number
+    lineWidth?: number
+    composite?: string
+    font?: string
+    filter?: string
+    shadowBlur?: number
+    shadowColor?: string
+  }
 }
 
 /** A canvas whose context records every call instead of drawing. */
@@ -21,28 +31,53 @@ export function recordingCanvas(width = 300, height = 150): CanvasTarget & { cal
     strokeStyle: '#000',
     lineWidth: 1,
     lineJoin: 'miter',
+    lineCap: 'butt',
+    miterLimit: 10,
+    filter: 'none',
+    shadowColor: 'rgba(0, 0, 0, 0)',
+    shadowBlur: 0,
+    shadowOffsetX: 0,
+    shadowOffsetY: 0,
+    font: '10px sans-serif',
+    textBaseline: 'alphabetic',
+    textAlign: 'start',
+    letterSpacing: '0px',
     globalAlpha: 1,
     globalCompositeOperation: 'source-over',
   }
   const record = (op: string) => (...args: unknown[]) => {
     const call: DrawCall = { op, args }
-    if (op === 'fill' || op === 'stroke' || op === 'fillRect') {
+    if (op === 'fill' || op === 'stroke' || op === 'fillRect' || op === 'fillText' || op === 'drawImage') {
       call.style = {
         fillStyle: state.fillStyle,
         strokeStyle: state.strokeStyle,
         globalAlpha: state.globalAlpha as number,
         lineWidth: state.lineWidth as number,
         composite: state.globalCompositeOperation as string,
+        font: state.font as string,
+        filter: state.filter as string,
+        shadowBlur: state.shadowBlur as number,
+        shadowColor: state.shadowColor as string,
       }
     }
     calls.push(call)
   }
   const methods = [
     'setTransform', 'transform', 'clearRect', 'fillRect', 'beginPath', 'closePath', 'moveTo', 'lineTo',
-    'arcTo', 'arc', 'ellipse', 'rect', 'fill', 'stroke', 'clip',
+    'arcTo', 'arc', 'ellipse', 'rect', 'fill', 'stroke', 'clip', 'bezierCurveTo', 'setLineDash', 'drawImage',
+    'fillText',
   ]
   const ctx: Record<string, unknown> = {}
   for (const m of methods) ctx[m] = record(m)
+  // Gradients and patterns record their colour stops.
+  const paintObject = (op: string) => (...args: unknown[]) => {
+    const obj = { kind: op, args, stops: [] as unknown[], addColorStop: (o: number, c: string) => obj.stops.push([o, c]), setTransform: () => {} }
+    calls.push({ op, args, style: { globalAlpha: state.globalAlpha as number } })
+    return obj
+  }
+  for (const m of ['createLinearGradient', 'createRadialGradient', 'createConicGradient', 'createPattern']) ctx[m] = paintObject(m)
+  ctx.getTransform = () => ({ token: 'transform' })
+  ctx.measureText = (text: string) => ({ width: text.length * 8, actualBoundingBoxAscent: 8, actualBoundingBoxDescent: 2, fontBoundingBoxAscent: 10, fontBoundingBoxDescent: 3 })
   ctx.save = () => {
     stack.push({ ...state })
     calls.push({ op: 'save', args: [] })
