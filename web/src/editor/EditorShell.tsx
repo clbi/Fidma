@@ -1,31 +1,63 @@
-import { CanvasHost, type CanvasHostProps } from './CanvasHost.tsx'
+import { useEffect, useState } from 'react'
+import type { FileDoc } from '../doc/file.ts'
+import { CanvasHost } from './CanvasHost.tsx'
 import { EditorProvider } from './context.tsx'
+import { EditorCanvas } from './EditorCanvas.tsx'
 import { useEditor, useShortcuts } from './hooks.ts'
 import { LeftPanel } from './LeftPanel.tsx'
+import { openEditorFile, type FileOpener } from './open-file.ts'
 import { RightPanel } from './RightPanel.tsx'
-import { Toolbar } from './Toolbar.tsx'
+import { Selection } from './selection.ts'
 import { useEditorState } from './store.ts'
+import { Toolbar } from './Toolbar.tsx'
 import { tools } from './toolbar.ts'
 
 export interface EditorShellProps {
   fileId: string
-  /** Passed to the canvas host; the renderer attaches here. */
-  canvas?: CanvasHostProps
+  /** Loads the file; defaults to local storage until the files API exists. */
+  openFile?: FileOpener
   /** Force macOS or other key handling; detected from the browser by default. */
   mac?: boolean
 }
 
-export function EditorShell({ fileId, canvas, mac }: EditorShellProps) {
+export function EditorShell({ fileId, openFile = openEditorFile, mac }: EditorShellProps) {
   return (
     <EditorProvider mac={mac}>
-      <Layout fileId={fileId} canvas={canvas} />
+      <Layout fileId={fileId} openFile={openFile} />
     </EditorProvider>
   )
 }
 
-function Layout({ fileId, canvas }: Pick<EditorShellProps, 'fileId' | 'canvas'>) {
+type Loaded = { status: 'loading' } | { status: 'ready'; file: FileDoc } | { status: 'error'; message: string }
+
+function useOpenFile(fileId: string, openFile: FileOpener): Loaded {
+  const [loaded, setLoaded] = useState<Loaded>({ status: 'loading' })
+  useEffect(() => {
+    let cancelled = false
+    let close: (() => void) | undefined
+    openFile(fileId).then(
+      (opened) => {
+        if (cancelled) return opened.close()
+        close = opened.close
+        setLoaded({ status: 'ready', file: opened.file })
+      },
+      (err: unknown) => {
+        if (!cancelled) setLoaded({ status: 'error', message: err instanceof Error ? err.message : String(err) })
+      },
+    )
+    return () => {
+      cancelled = true
+      close?.()
+    }
+  }, [fileId, openFile])
+  return loaded
+}
+
+function Layout({ fileId, openFile }: { fileId: string; openFile: FileOpener }) {
   const { store } = useEditor()
   const showUI = useEditorState(store, (s) => s.showUI)
+  const loaded = useOpenFile(fileId, openFile)
+  const [selection] = useState(() => new Selection())
 
   useShortcuts([
     ...tools.map((tool) => ({
@@ -47,7 +79,16 @@ function Layout({ fileId, canvas }: Pick<EditorShellProps, 'fileId' | 'canvas'>)
       {showUI && <Toolbar fileName={fileId} />}
       <div className="flex min-h-0 flex-1">
         {showUI && <LeftPanel />}
-        <CanvasHost {...canvas} />
+        {loaded.status === 'ready' ? (
+          <EditorCanvas file={loaded.file} selection={selection} />
+        ) : (
+          <div className="relative flex min-w-0 flex-1">
+            <CanvasHost />
+            <p role="status" className="absolute inset-0 flex items-center justify-center text-sm text-slate-500">
+              {loaded.status === 'loading' ? 'Opening file…' : `Could not open the file: ${loaded.message}`}
+            </p>
+          </div>
+        )}
         {showUI && <RightPanel />}
       </div>
     </div>
