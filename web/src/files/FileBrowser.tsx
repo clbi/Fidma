@@ -18,6 +18,7 @@ import {
   type Team,
 } from './api.ts'
 import { SignIn } from './SignIn.tsx'
+import { RunningVersion } from './RunningVersion.tsx'
 import { NotificationBell } from '../notifications/NotificationBell.tsx'
 
 export type BrowserView = { kind: 'recent' } | { kind: 'project'; projectId: string } | { kind: 'trash' } | { kind: 'apps' } | { kind: 'people' }
@@ -92,6 +93,7 @@ function Sidebar({ view, name }: { view: BrowserView; name: string }) {
       <Link to="/trash" className={navItem(view.kind === 'trash')}>
         Trash
       </Link>
+      <RunningVersion />
     </nav>
   )
 }

@@ -40,6 +40,7 @@ type Server struct {
 	routes   []string
 	handler  http.Handler
 	draining atomic.Bool
+	started  time.Time
 }
 
 // New builds the server and its routes.
@@ -53,7 +54,7 @@ func New(deps Deps) *Server {
 	if deps.Authenticate == nil {
 		deps.Authenticate = func(h http.Handler) http.Handler { return h }
 	}
-	s := &Server{deps: deps, mux: http.NewServeMux(), api: http.NewServeMux()}
+	s := &Server{deps: deps, mux: http.NewServeMux(), api: http.NewServeMux(), started: time.Now().UTC()}
 	s.mux.HandleFunc("GET /healthz", s.healthz)
 	s.mux.HandleFunc("GET /readyz", s.readyz)
 	s.mux.Handle("/api/", deps.Authenticate(http.HandlerFunc(s.serveAPI)))
@@ -114,6 +115,7 @@ func (s *Server) getMeta(w http.ResponseWriter, r *http.Request) {
 	b := buildinfo.Get()
 	httpx.WriteJSON(w, http.StatusOK, map[string]string{
 		"name": "Fidma", "version": b.Version, "commit": b.Commit, "buildTime": b.BuildTime,
+		"startedAt": s.started.Format(time.RFC3339),
 	})
 }
 

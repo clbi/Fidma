@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"gopkg.in/yaml.v3"
 
@@ -170,6 +171,9 @@ func TestMetaAndSpec(t *testing.T) {
 	var meta map[string]string
 	if err := json.Unmarshal(rec.Body.Bytes(), &meta); err != nil || meta["name"] != "Fidma" || meta["version"] == "" {
 		t.Errorf("meta = %s", rec.Body)
+	}
+	if _, err := time.Parse(time.RFC3339, meta["startedAt"]); err != nil {
+		t.Errorf("startedAt = %q: %v", meta["startedAt"], err)
 	}
 	rec = get(t, s, "/api/v1/openapi.yaml")
 	if rec.Code != http.StatusOK || !strings.HasPrefix(rec.Body.String(), "openapi: 3.1") {

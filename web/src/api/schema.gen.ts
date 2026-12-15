@@ -1112,6 +1112,11 @@ export interface components {
             version: string;
             commit?: string;
             buildTime?: string;
+            /**
+             * Format: date-time
+             * @description When this server process started, which is when the running version was deployed
+             */
+            startedAt?: string;
         };
         AuthConfig: {
             /** @description Email and password sign-in is on */
