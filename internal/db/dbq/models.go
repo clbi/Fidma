@@ -11,6 +11,14 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type AppSetting struct {
+	Key       string        `json:"key"`
+	Value     string        `json:"value"`
+	Sealed    []byte        `json:"sealed"`
+	UpdatedBy uuid.NullUUID `json:"updatedBy"`
+	UpdatedAt time.Time     `json:"updatedAt"`
+}
+
 type Asset struct {
 	Hash        string    `json:"hash"`
 	Kind        string    `json:"kind"`
