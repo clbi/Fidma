@@ -114,6 +114,16 @@ type Session struct {
 	Ip         string    `json:"ip"`
 }
 
+type ShareLink struct {
+	ID        uuid.UUID     `json:"id"`
+	FileID    uuid.UUID     `json:"fileId"`
+	Role      int16         `json:"role"`
+	TokenHash []byte        `json:"tokenHash"`
+	CreatedBy uuid.NullUUID `json:"createdBy"`
+	CreatedAt time.Time     `json:"createdAt"`
+	RevokedAt *time.Time    `json:"revokedAt"`
+}
+
 type Team struct {
 	ID        uuid.UUID     `json:"id"`
 	Name      string        `json:"name"`

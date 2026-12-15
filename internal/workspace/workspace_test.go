@@ -38,7 +38,7 @@ func newApp(t *testing.T) *app {
 	svc := auth.New(config.Config{BaseURL: a.srv.URL, DevMode: true, BootstrapAdminEmail: "admin@example.com"}, pool, log)
 	s := server.New(server.Deps{Log: log, Authenticate: svc.Middleware})
 	svc.Register(s)
-	workspace.New(pool, log).Register(s)
+	workspace.New(pool, log, a.srv.URL).Register(s)
 	h = s
 	return a
 }

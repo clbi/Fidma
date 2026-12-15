@@ -63,7 +63,7 @@ func specOperations(t *testing.T) map[string]operation {
 func fullServer() *Server {
 	s := New(Deps{})
 	auth.New(config.Config{LocalAccounts: true}, nil, slog.New(slog.DiscardHandler)).Register(s)
-	workspace.New(nil, slog.New(slog.DiscardHandler)).Register(s)
+	workspace.New(nil, slog.New(slog.DiscardHandler), "").Register(s)
 	return s
 }
 

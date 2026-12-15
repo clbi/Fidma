@@ -131,7 +131,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready chan<
 		Rooms:        roomHandler(cfg, log, pool),
 	})
 	authSvc.Register(handler)
-	workspace.New(pool, log).Register(handler)
+	workspace.New(pool, log, cfg.BaseURL).Register(handler)
 	go housekeeping(ctx, log, authSvc.Cleanup)
 	srv := &http.Server{
 		Handler:           handler,
