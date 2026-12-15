@@ -799,6 +799,64 @@ export interface paths {
         patch: operations["editComment"];
         trace?: never;
     };
+    "/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The caller's notifications, newest first, with the unread count
+         * @description People are notified when they are mentioned in a comment, when
+         *     someone replies in a thread they started or wrote in, and when
+         *     someone gives them a role on a team, project or file. A mention
+         *     wins over a reply for the same comment.
+         */
+        get: operations["listNotifications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/notifications/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mark some or all of the caller's notifications read */
+        post: operations["markNotificationsRead"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/notifications/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether the caller gets notifications by email */
+        get: operations["getNotificationSettings"];
+        /** Turn email notifications on or off for the caller */
+        put: operations["setNotificationSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1115,6 +1173,59 @@ export interface components {
         UpdateCommentThreadRequest: {
             resolved?: boolean;
             anchor?: components["schemas"]["CommentAnchor"];
+        };
+        Notification: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "mention" | "reply" | "share";
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            readAt?: string | null;
+            /**
+             * Format: uuid
+             * @description Who did it; null when the account is gone
+             */
+            actorId?: string | null;
+            actorName?: string;
+            /**
+             * @description What it is about; always files for mentions and replies
+             * @enum {string}
+             */
+            resource: "teams" | "projects" | "files";
+            /** Format: uuid */
+            resourceId: string;
+            resourceName: string;
+            /** Format: uuid */
+            threadId?: string | null;
+            /** Format: uuid */
+            commentId?: string | null;
+            /** @description For shares, the role given */
+            role?: components["schemas"]["Role"] | null;
+            /** @description The start of the comment (at most 200 characters); empty for shares */
+            excerpt: string;
+            /** @description Path in the app to open, e.g. /file/{id}?comment={threadId} */
+            link: string;
+        };
+        NotificationList: {
+            /** @description Unread notifications in all, not only in items */
+            unread: number;
+            items: components["schemas"]["Notification"][];
+        };
+        /** @description Either ids, or all set to true */
+        MarkNotificationsReadRequest: {
+            ids?: string[];
+            all?: boolean;
+        };
+        NotificationSettings: {
+            /** @description Unread notifications are emailed after a few minutes */
+            email: boolean;
+            /** @description The installation can send email (SMTP is configured) */
+            emailAvailable: boolean;
+        };
+        UpdateNotificationSettingsRequest: {
+            email: boolean;
         };
         FileVersion: {
             /** Format: int64 */
@@ -2764,6 +2875,100 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    listNotifications: {
+        parameters: {
+            query?: {
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    markNotificationsRead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MarkNotificationsReadRequest"];
+            };
+        };
+        responses: {
+            /** @description Marked */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    getNotificationSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationSettings"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    setNotificationSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateNotificationSettingsRequest"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationSettings"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
         };
     };
 }
