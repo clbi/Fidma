@@ -17,6 +17,7 @@ export default defineConfig({
       '/api': backend,
       '/auth': backend,
       '/healthz': backend,
+      '/readyz': backend,
       // Room websockets (D-03).
       '/rooms': { target: backend, ws: true },
     },

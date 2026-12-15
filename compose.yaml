@@ -1,0 +1,36 @@
+# Local development and demo: Postgres plus Fidma built from source.
+#   docker compose up -d postgres   database only (make db), for `make run`
+#   docker compose --profile app up --build   everything, on http://localhost:8080
+name: fidma
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: fidma
+      POSTGRES_PASSWORD: fidma
+      POSTGRES_DB: fidma
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fidma"]
+      interval: 2s
+      retries: 20
+
+  fidma:
+    build: .
+    profiles: [app]
+    environment:
+      FIDMA_DATABASE_URL: postgres://fidma:fidma@postgres:5432/fidma?sslmode=disable
+      FIDMA_BASE_URL: http://localhost:8080
+      FIDMA_LOG_FORMAT: text
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  pgdata:
