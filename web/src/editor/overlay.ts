@@ -19,14 +19,14 @@ export interface OverlayState {
   hideHandles?: boolean
 }
 
-function quad(ctx: CanvasRenderingContext2D, points: readonly Vec2[]) {
+export function quad(ctx: CanvasRenderingContext2D, points: readonly Vec2[]) {
   ctx.beginPath()
   ctx.moveTo(points[0].x, points[0].y)
   for (let i = 1; i < points.length; i++) ctx.lineTo(points[i].x, points[i].y)
   ctx.closePath()
 }
 
-function nodeOutline(scene: Scene, viewport: Viewport, id: NodeId): Vec2[] | null {
+export function nodeOutline(scene: Scene, viewport: Viewport, id: NodeId): Vec2[] | null {
   const node = scene.get(id)
   if (!node || node.type === 'page') return null
   return boxCorners(scene.worldMatrix(id), node.width, node.height).map((p) => viewport.worldToScreen(p))
