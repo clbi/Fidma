@@ -56,10 +56,11 @@ func newRuntime(t *testing.T, size int) *Runtime {
 func TestEditAndRead(t *testing.T) {
 	r := newRuntime(t, 2)
 	f := &file{id: "a"}
-	// An empty file gets its first page from the first edit.
-	f.run(t, r, Request{Ops: []Op{{Op: "createPage", Name: "Second"}}})
+	// An empty file gets its first page from the first edit: the page it
+	// creates first.
+	f.run(t, r, Request{Ops: []Op{{Op: "createPage", Name: "First"}, {Op: "createPage", Name: "Second"}}})
 	ps := f.pages(t, r)
-	if len(ps) != 2 || ps[0].Name != "Page 1" || ps[1].Name != "Second" {
+	if len(ps) != 2 || ps[0].Name != "First" || ps[1].Name != "Second" {
 		t.Fatalf("pages = %+v", ps)
 	}
 	res := f.run(t, r, Request{Ops: []Op{
@@ -86,7 +87,7 @@ func TestEditAndRead(t *testing.T) {
 func TestSnapshotAndReplacedLog(t *testing.T) {
 	r := newRuntime(t, 1)
 	f := &file{id: "b"}
-	f.run(t, r, Request{Ops: []Op{{Op: "createPage", Name: "Two"}}})
+	f.run(t, r, Request{Ops: []Op{{Op: "createPage", Name: "One"}, {Op: "createPage", Name: "Two"}}})
 	// Compacted: the cache (seq 1) is not before the snapshot, so nothing is replayed.
 	f.log = room.Stored{Snapshot: f.log.Updates[0].Data, SnapshotSeq: 1}
 	if n := len(f.pages(t, r)); n != 2 {
@@ -94,7 +95,7 @@ func TestSnapshotAndReplacedLog(t *testing.T) {
 	}
 	// Another file's log under the same id with a lower head: reload.
 	g := &file{id: "b"}
-	g.run(t, newRuntime(t, 1), Request{Ops: []Op{{Op: "createPage", Name: "X"}}})
+	g.run(t, newRuntime(t, 1), Request{Ops: []Op{{Op: "createPage"}, {Op: "createPage", Name: "X"}}})
 	g.log.Updates[0].Seq = 0
 	g.log.SnapshotSeq = 0
 	if ps := g.pages(t, r); len(ps) != 2 || ps[1].Name != "X" {
