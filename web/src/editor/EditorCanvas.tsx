@@ -1,7 +1,9 @@
 import { useCallback } from 'react'
-import { Canvas2DRenderer, CanvasEngine, canvasMeasurer, SpatialIndex, unionRects, type Viewport } from '../canvas'
+import { Canvas2DRenderer, CanvasEngine, canvasMeasurer, ImageCache, SpatialIndex, unionRects, type Viewport } from '../canvas'
 import type { FileDoc } from '../doc/file.ts'
-import type { NodeId } from '../doc/schema.ts'
+import type { NodeId, Vec2 } from '../doc/schema.ts'
+import { importImageFiles, isImageFile, pickImageFiles, type AssetStore } from './assets.ts'
+import { imageName, placeImages } from './place-image.ts'
 import { CanvasHost } from './CanvasHost.tsx'
 import { useEditor } from './hooks.ts'
 import { drawSelectionOverlay } from './overlay.ts'
@@ -32,6 +34,8 @@ const DOUBLE_CLICK_MS = 400
 export interface EditorCanvasProps {
   file: FileDoc
   selection: Selection
+  /** Where images are stored and loaded from (E-07). */
+  assets?: AssetStore
 }
 
 /** Live objects of the open canvas, shared with the keyboard shortcuts. */
@@ -47,7 +51,7 @@ interface Live {
  * The canvas of the open file: renders the first page, and routes pointer
  * input to the active tool. Pen, text and comment tools come later.
  */
-export function EditorCanvas({ file, selection }: EditorCanvasProps) {
+export function EditorCanvas({ file, selection, assets }: EditorCanvasProps) {
   const { store, shortcuts, actions } = useEditor()
 
   const mount = useCallback(
@@ -78,6 +82,7 @@ export function EditorCanvas({ file, selection }: EditorCanvasProps) {
         engine = new CanvasEngine(sceneCanvas, {
           scene,
           pageId,
+          assetUrl: assets ? (hash) => assets.url(hash) : undefined,
           overlay,
           cull: (rect, page) => index.cull(rect, page),
           drawOverlay: (ctx, viewport: Viewport) => {
@@ -266,6 +271,60 @@ export function EditorCanvas({ file, selection }: EditorCanvasProps) {
       distribute: (axis) => writePatches(file, distributeNodes(scene, selection.list, axis)),
       setPlacement: (key, value, opts) => writePatches(file, setPlacement(scene, selection.list, key, value, opts)),
       moveLayers: (ids, target) => undo.group(() => moveLayers(file, scene, ids, target)),
+      placeImages: () => pickAndPlace(),
+      chooseImage: () => chooseImage(),
+      })
+
+      // Images (E-07): stored, shown at once from the decoded copy, then placed.
+      const imageCache = renderer instanceof Canvas2DRenderer && renderer.images instanceof ImageCache ? renderer.images : null
+      const importImages = async (files: readonly File[], at?: Vec2) => {
+        if (!assets || files.length === 0) return
+        const images = await importImageFiles(assets, files, (hash, bitmap) => imageCache?.set(hash, bitmap))
+        if (images.length === 0) return
+        const center = at ?? engine.viewport.screenToWorld({ x: engine.viewport.width / 2, y: engine.viewport.height / 2 })
+        const ids = undo.group(() => placeImages(ctx, images.map((img) => ({ ...img, name: imageName(img.name) })), center))
+        selection.set(ids)
+        store.set({ tool: 'move' })
+      }
+      const pickAndPlace = () => {
+        void pickImageFiles(true).then((files) => importImages(files))
+      }
+      const chooseImage = async () => {
+        if (!assets) return null
+        const [file] = await pickImageFiles(false)
+        if (!file) return null
+        const [image] = await importImageFiles(assets, [file], (hash, bitmap) => imageCache?.set(hash, bitmap))
+        return image?.hash ?? null
+      }
+      const onPaste = (e: ClipboardEvent) => {
+        const target = e.target as HTMLElement | null
+        if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return
+        const files = [...(e.clipboardData?.files ?? [])].filter(isImageFile)
+        if (files.length === 0) return
+        e.preventDefault()
+        void importImages(files)
+      }
+      const hasFiles = (e: DragEvent) => e.dataTransfer?.types.includes('Files') ?? false
+      const onDragOver = (e: DragEvent) => {
+        if (!hasFiles(e)) return
+        e.preventDefault()
+        if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'
+      }
+      const onDrop = (e: DragEvent) => {
+        if (!hasFiles(e)) return
+        e.preventDefault()
+        const r = host.getBoundingClientRect()
+        const at = engine.viewport.screenToWorld({ x: e.clientX - r.left, y: e.clientY - r.top })
+        void importImages([...(e.dataTransfer?.files ?? [])].filter(isImageFile), at)
+      }
+      window.addEventListener('paste', onPaste)
+      host.addEventListener('dragover', onDragOver)
+      host.addEventListener('drop', onDrop)
+      const removeImageShortcut = shortcuts.register({
+        id: 'image.place',
+        keys: 'Mod+Shift+K',
+        description: 'Place an image',
+        run: pickAndPlace,
       })
 
       const updateCursor = () => {
@@ -409,6 +468,10 @@ export function EditorCanvas({ file, selection }: EditorCanvasProps) {
 
       return () => {
         removeShortcuts.forEach((remove) => remove())
+        removeImageShortcut()
+        window.removeEventListener('paste', onPaste)
+        host.removeEventListener('dragover', onDragOver)
+        host.removeEventListener('drop', onDrop)
         undo.destroy()
         detachActions()
         texts?.dispose()
@@ -427,7 +490,7 @@ export function EditorCanvas({ file, selection }: EditorCanvasProps) {
         overlay.remove()
       }
     },
-    [file, selection, store, shortcuts, actions],
+    [file, selection, store, shortcuts, actions, assets],
   )
 
 

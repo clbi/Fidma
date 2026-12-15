@@ -20,6 +20,8 @@ export interface CanvasActions {
   distribute: (axis: 'horizontal' | 'vertical') => void
   setPlacement: (key: PlacementField, value: number, opts: { keepRatio?: boolean }) => void
   moveLayers: (ids: readonly NodeId[], target: DropTarget) => boolean
+  placeImages: () => void
+  chooseImage: () => Promise<string | null>
 }
 
 /** Commands the open canvas offers to panels. They do nothing while no canvas is mounted. */
@@ -76,6 +78,16 @@ export class EditorActions {
   /** Spaces three or more selected layers evenly. */
   distribute(axis: 'horizontal' | 'vertical'): void {
     this.canvas?.distribute(axis)
+  }
+
+  /** Opens the file picker and places the chosen images in the middle of the view. */
+  placeImages(): void {
+    this.canvas?.placeImages()
+  }
+
+  /** Opens the file picker for one image and stores it; resolves with its hash, or null. */
+  chooseImage(): Promise<string | null> {
+    return this.canvas?.chooseImage() ?? Promise.resolve(null)
   }
 
   /** Moves layers in the tree (layers panel), keeping them in place on the canvas. */
