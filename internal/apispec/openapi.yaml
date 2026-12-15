@@ -293,7 +293,6 @@ paths:
         change it. Secret values (passwords, keys) are never returned, only
         whether one is set.
       x-fidma-ticket: F-11
-      x-fidma-planned: true
       responses:
         "200":
           description: OK
@@ -311,7 +310,6 @@ paths:
         value, so the default applies. The whole result is validated as if it
         came from the environment before anything is saved.
       x-fidma-ticket: F-11
-      x-fidma-planned: true
       requestBody:
         required: true
         content:

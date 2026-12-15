@@ -19,6 +19,8 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -40,6 +42,7 @@ import (
 	"github.com/clbi/fidma/internal/oauth"
 	"github.com/clbi/fidma/internal/room"
 	"github.com/clbi/fidma/internal/server"
+	"github.com/clbi/fidma/internal/settings"
 	"github.com/clbi/fidma/internal/tools"
 	"github.com/clbi/fidma/internal/versions"
 	"github.com/clbi/fidma/internal/web"
@@ -82,9 +85,9 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 	case "migrate":
 		err = migrate(ctx, cfg, log)
 	case "backup":
-		err = backupCommand(ctx, cfg, log, args[1:], os.Stdin, stdout)
+		err = backupCommand(ctx, cfg, getenv, log, args[1:], os.Stdin, stdout)
 	default:
-		err = serve(ctx, cfg, log, ready)
+		err = serve(ctx, cfg, getenv, log, ready)
 	}
 	if err != nil {
 		log.Error("fidma stopped", "error", err)
@@ -110,7 +113,7 @@ func migrate(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	return nil
 }
 
-func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready chan<- string) error {
+func serve(ctx context.Context, cfg config.Config, getenv func(string) string, log *slog.Logger, ready chan<- string) error {
 	pool, err := openDB(ctx, cfg, log)
 	if err != nil {
 		return err
@@ -127,73 +130,56 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready chan<
 		return fmt.Errorf("database is at migration %d but this build needs %d: run `fidma migrate`", v, db.Latest())
 	}
 
-	authSvc := auth.New(cfg, pool, log)
+	// Settings saved in the app fill in what the environment leaves out.
+	store := settings.New(pool, getenv, log)
+	if cfg, err = store.Config(ctx); err != nil {
+		return err
+	}
+
 	if len(cfg.OIDCProviders) == 0 && !cfg.LocalAccounts && !cfg.DevMode {
 		log.Warn("no way to sign in: set FIDMA_OIDC_PROVIDERS or FIDMA_LOCAL_ACCOUNTS=true")
 	}
-	if link, err := authSvc.BootstrapAdmin(ctx); err != nil {
+	if link, err := auth.New(cfg, pool, log).BootstrapAdmin(ctx); err != nil {
 		return fmt.Errorf("bootstrap admin: %w", err)
 	} else if link != "" {
 		log.Warn("the bootstrap admin has no password yet; open this one-time link within 24 hours to set it",
 			"email", cfg.BootstrapAdminEmail, "link", link)
 	}
 
+	// Live rooms and the document runtime outlast settings changes; the
+	// services that read settings are rebuilt and swapped in (an app).
 	hub, rooms := roomHandler(cfg, log, pool)
 	docs, err := docjs.New(2)
 	if err != nil {
 		return err
 	}
-	handler := server.New(server.Deps{
-		Log:          log,
-		Ready:        pool.Ping,
-		Frontend:     web.Handler(),
-		Authenticate: authSvc.Middleware,
-		Rooms:        rooms,
-	})
-	authSvc.Register(handler)
-	// Notifications (K-03) hear about shares and comments.
-	notifier := notify.New(pool, log, cfg.BaseURL)
-	if cfg.SMTP.Host != "" {
-		notifier.Mailer = notify.SMTP{Config: cfg.SMTP}
+	var (
+		mu      sync.Mutex
+		current atomic.Pointer[server.Server]
+		stopBg  context.CancelFunc = func() {}
+	)
+	shared := shared{pool: pool, log: log, hub: hub, rooms: rooms, docs: docs, settings: store, background: ctx}
+	store.Apply = func(c config.Config) (func(), error) {
+		h, start, err := buildApp(c, shared)
+		if err != nil {
+			return nil, err
+		}
+		return func() {
+			mu.Lock()
+			defer mu.Unlock()
+			stopBg()
+			var bg context.Context
+			bg, stopBg = context.WithCancel(ctx)
+			current.Store(h)
+			start(bg)
+		}, nil
 	}
-	notifier.Register(handler)
-	workspaceSvc := workspace.New(pool, log, cfg.BaseURL)
-	workspaceSvc.OnShare = notifier.Shared
-	workspaceSvc.Register(handler)
-	stores, err := newStores(cfg)
+	commit, err := store.Apply(cfg)
 	if err != nil {
 		return err
 	}
-	assetSvc := assets.New(pool, log, stores, assets.Limits{Image: cfg.MaxImageBytes, Font: cfg.MaxFontBytes})
-	assetSvc.Register(handler)
-	backups, err := newBackups(cfg, pool, log, stores)
-	if err != nil {
-		return err
-	}
-	backups.Background = ctx
-	backups.Register(handler)
-	versions.New(pool, log).Register(handler)
-	commentSvc := comments.New(pool, log)
-	commentSvc.Notify = notifier
-	commentSvc.Register(handler)
-	go notifier.Run(ctx, time.Minute)
-	libraries.New(pool, log).Register(handler)
-	oauthSvc := oauth.New(pool, log, cfg.BaseURL, cfg.DevMode)
-	oauthSvc.Enabled, oauthSvc.Write = cfg.AI.MCP, cfg.AI.MCPWrite
-	oauthSvc.Clients = oauth.DefaultClients.With(cfg.AI.MCPClients)
-	oauthSvc.Register(handler)
-	toolEnv := tools.Env{API: tools.APICaller{Handler: handler}, Files: &tools.Files{Pool: pool, Hub: hub, Docs: docs}, BaseURL: cfg.BaseURL}
-	mcpSrv := &mcpserver.Server{Pool: pool, OAuth: oauthSvc, Env: toolEnv, Log: log, Version: buildinfo.Version,
-		Enabled: cfg.AI.MCP, Write: cfg.AI.MCPWrite}
-	handler.HandlePublic("/mcp", mcpSrv.Handler())
-	provider, err := assistant.NewProvider(cfg.AI.Provider, cfg.AI.Model, cfg.AI.APIKey, cfg.AI.BaseURL)
-	if err != nil {
-		return err
-	}
-	(&assistant.Service{Pool: pool, Log: log, Env: toolEnv, Provider: provider,
-		MCP: assistant.MCP{Enabled: cfg.AI.MCP, Write: cfg.AI.MCPWrite, URL: oauthSvc.Resource()}}).Register(handler)
-	go housekeeping(ctx, log, authSvc.Cleanup, assetSvc.Cleanup, oauthSvc.Cleanup)
-	go backups.Schedule(ctx)
+	commit()
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { current.Load().ServeHTTP(w, r) })
 	srv := &http.Server{
 		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
@@ -221,7 +207,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready chan<
 	// Fail readiness first so a load balancer stops sending new requests,
 	// then let requests in flight finish within the timeout.
 	log.Info("shutting down", "timeout", cfg.ShutdownTimeout.String())
-	handler.Drain()
+	current.Load().Drain()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
 	defer cancel()
 	if err := srv.Shutdown(shutdownCtx); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -229,6 +215,81 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready chan<
 	}
 	log.Info("stopped")
 	return nil
+}
+
+// shared is what every app uses, whatever the settings.
+type shared struct {
+	pool       *pgxpool.Pool
+	log        *slog.Logger
+	hub        *room.Hub
+	rooms      http.Handler
+	docs       *docjs.Runtime
+	settings   *settings.Store
+	background context.Context
+}
+
+// buildApp builds the HTTP handler and its services for cfg. start runs
+// the app's background work until its context ends, which happens when
+// changed settings swap in a new app.
+func buildApp(cfg config.Config, sh shared) (*server.Server, func(context.Context), error) {
+	pool, log := sh.pool, sh.log
+	authSvc := auth.New(cfg, pool, log)
+	handler := server.New(server.Deps{
+		Log:          log,
+		Ready:        pool.Ping,
+		Frontend:     web.Handler(),
+		Authenticate: authSvc.Middleware,
+		Rooms:        sh.rooms,
+	})
+	authSvc.Register(handler)
+	sh.settings.Register(handler)
+	// Notifications (K-03) hear about shares and comments.
+	notifier := notify.New(pool, log, cfg.BaseURL)
+	if cfg.SMTP.Host != "" {
+		notifier.Mailer = notify.SMTP{Config: cfg.SMTP}
+	}
+	notifier.Register(handler)
+	workspaceSvc := workspace.New(pool, log, cfg.BaseURL)
+	workspaceSvc.OnShare = notifier.Shared
+	workspaceSvc.Register(handler)
+	stores, err := newStores(cfg)
+	if err != nil {
+		return nil, nil, err
+	}
+	assetSvc := assets.New(pool, log, stores, assets.Limits{Image: cfg.MaxImageBytes, Font: cfg.MaxFontBytes})
+	assetSvc.Register(handler)
+	backups, err := newBackups(cfg, pool, log, stores)
+	if err != nil {
+		return nil, nil, err
+	}
+	// A backup that is running finishes even when settings change.
+	backups.Background = sh.background
+	backups.Register(handler)
+	versions.New(pool, log).Register(handler)
+	commentSvc := comments.New(pool, log)
+	commentSvc.Notify = notifier
+	commentSvc.Register(handler)
+	libraries.New(pool, log).Register(handler)
+	oauthSvc := oauth.New(pool, log, cfg.BaseURL, cfg.DevMode)
+	oauthSvc.Enabled, oauthSvc.Write = cfg.AI.MCP, cfg.AI.MCPWrite
+	oauthSvc.Clients = oauth.DefaultClients.With(cfg.AI.MCPClients)
+	oauthSvc.Register(handler)
+	toolEnv := tools.Env{API: tools.APICaller{Handler: handler}, Files: &tools.Files{Pool: pool, Hub: sh.hub, Docs: sh.docs}, BaseURL: cfg.BaseURL}
+	mcpSrv := &mcpserver.Server{Pool: pool, OAuth: oauthSvc, Env: toolEnv, Log: log, Version: buildinfo.Version,
+		Enabled: cfg.AI.MCP, Write: cfg.AI.MCPWrite}
+	handler.HandlePublic("/mcp", mcpSrv.Handler())
+	provider, err := assistant.NewProvider(cfg.AI.Provider, cfg.AI.Model, cfg.AI.APIKey, cfg.AI.BaseURL)
+	if err != nil {
+		return nil, nil, err
+	}
+	(&assistant.Service{Pool: pool, Log: log, Env: toolEnv, Provider: provider,
+		MCP: assistant.MCP{Enabled: cfg.AI.MCP, Write: cfg.AI.MCPWrite, URL: oauthSvc.Resource()}}).Register(handler)
+	start := func(ctx context.Context) {
+		go notifier.Run(ctx, time.Minute)
+		go housekeeping(ctx, log, authSvc.Cleanup, assetSvc.Cleanup, oauthSvc.Cleanup)
+		go backups.Schedule(ctx)
+	}
+	return handler, start, nil
 }
 
 // roomHandler serves file rooms, with their logs in Postgres. Joining needs

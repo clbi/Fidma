@@ -54,6 +54,12 @@ const peopleRoute = createRoute({
   component: () => <FileBrowser view={{ kind: 'people' }} />,
 })
 
+const settingsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/settings',
+  component: () => <FileBrowser view={{ kind: 'settings' }} />,
+})
+
 // The consent page of the OAuth flow for MCP clients (O-06). The raw query
 // string is read as is: TanStack's search parsing would reinterpret values.
 const oauthRoute = createRoute({
@@ -100,7 +106,7 @@ const shareRoute = createRoute({
   },
 })
 
-const routeTree = rootRoute.addChildren([filesRoute, projectRoute, trashRoute, appsRoute, peopleRoute, oauthRoute, setPasswordRoute, editorRoute, presentRoute, shareRoute])
+const routeTree = rootRoute.addChildren([filesRoute, projectRoute, trashRoute, appsRoute, peopleRoute, settingsRoute, oauthRoute, setPasswordRoute, editorRoute, presentRoute, shareRoute])
 
 export function createAppRouter(history?: RouterHistory) {
   return createRouter({ routeTree, history })

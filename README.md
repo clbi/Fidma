@@ -49,8 +49,20 @@ The binary has three commands: `fidma serve` (default), `fidma migrate` and
 | `FIDMA_DEV_MODE` | `false` | Development helpers (`POST /auth/dev-login`); never in production |
 | `FIDMA_LOCAL_ACCOUNTS` | on without OIDC | Email and password accounts stored in Fidma |
 | `FIDMA_BOOTSTRAP_ADMIN_EMAIL` | | Always an admin; with local accounts the server logs a link to set its password |
+| `FIDMA_SECRET_KEY` | | Encrypts passwords and keys saved under Settings; without it only plain settings can be saved there |
 | `FIDMA_SESSION_TTL` | `168h` | How long a session lasts without activity |
 | `FIDMA_OIDC_PROVIDERS` | | Comma-separated provider ids, each configured as below |
+
+Everything from sign-in (`FIDMA_LOCAL_ACCOUNTS`, `FIDMA_SESSION_TTL`, the
+OIDC providers) down to the assistant below can instead be set by an admin
+under **Settings** in the app. Those settings are saved in Postgres
+(secrets encrypted with `FIDMA_SECRET_KEY`, which must stay the same) and
+take effect at once. An environment variable that is set wins and locks its
+setting in the app. The variables in the table above from the database URL
+to the secret key stay environment-only, since the server needs them before
+it can read the database or to let anyone sign in at all. If the saved
+settings stop making a valid configuration (such as after the secret key
+changed), the server logs why and starts with the environment alone.
 
 Each OIDC provider `<ID>` is set with `FIDMA_OIDC_<ID>_TYPE` (`entra`,
 `keycloak` or `generic`; defaults to the id), `_ISSUER` (or `_TENANT_ID` for

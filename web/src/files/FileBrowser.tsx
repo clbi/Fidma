@@ -1,5 +1,6 @@
 import { ConnectedApps } from '../ai/ConnectedApps.tsx'
 import { People } from '../admin/People.tsx'
+import { Settings } from '../admin/Settings.tsx'
 import { Link, useRouter } from '@tanstack/react-router'
 import { useState, type ReactNode } from 'react'
 import {
@@ -21,7 +22,7 @@ import { SignIn } from './SignIn.tsx'
 import { RunningVersion } from './RunningVersion.tsx'
 import { NotificationBell } from '../notifications/NotificationBell.tsx'
 
-export type BrowserView = { kind: 'recent' } | { kind: 'project'; projectId: string } | { kind: 'trash' } | { kind: 'apps' } | { kind: 'people' }
+export type BrowserView = { kind: 'recent' } | { kind: 'project'; projectId: string } | { kind: 'trash' } | { kind: 'apps' } | { kind: 'people' } | { kind: 'settings' }
 
 /** The file browser (E-02): recent files, teams and their projects, and the trash. */
 export function FileBrowser({ view = { kind: 'recent' } }: { view?: BrowserView }) {
@@ -30,13 +31,14 @@ export function FileBrowser({ view = { kind: 'recent' } }: { view?: BrowserView 
   if (me.data === null) return <SignIn />
   return (
     <div className="flex min-h-screen bg-slate-50 text-slate-800">
-      <Sidebar view={view} name={me.data?.name ?? ''} />
+      <Sidebar view={view} name={me.data?.name ?? ''} admin={me.data?.admin ?? false} />
       <main className="min-w-0 flex-1">
         {view.kind === 'recent' && <RecentView />}
         {view.kind === 'project' && <ProjectView key={view.projectId} projectId={view.projectId} />}
         {view.kind === 'trash' && <TrashView />}
         {view.kind === 'apps' && <ConnectedApps />}
         {view.kind === 'people' && <People admin={me.data?.admin ?? false} meId={me.data?.id} />}
+        {view.kind === 'settings' && <Settings admin={me.data?.admin ?? false} />}
       </main>
     </div>
   )
@@ -45,7 +47,7 @@ export function FileBrowser({ view = { kind: 'recent' } }: { view?: BrowserView 
 const navItem = (active: boolean) =>
   `block truncate rounded px-2 py-1 text-sm ${active ? 'bg-sky-100 text-slate-900' : 'text-slate-700 hover:bg-slate-100'}`
 
-function Sidebar({ view, name }: { view: BrowserView; name: string }) {
+function Sidebar({ view, name, admin }: { view: BrowserView; name: string; admin: boolean }) {
   const teams = useTeams()
   const { createTeam, logout } = useFileActions()
   const router = useRouter()
@@ -87,6 +89,11 @@ function Sidebar({ view, name }: { view: BrowserView; name: string }) {
       <Link to="/people" className={navItem(view.kind === 'people')}>
         People
       </Link>
+      {admin && (
+        <Link to="/settings" className={navItem(view.kind === 'settings')}>
+          Settings
+        </Link>
+      )}
       <Link to="/apps" className={navItem(view.kind === 'apps')}>
         Connected apps
       </Link>
