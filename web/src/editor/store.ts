@@ -4,7 +4,7 @@ import { useSyncExternalStore } from 'react'
 import type { NodeId } from '../doc/schema.ts'
 import type { ToolId } from './toolbar.ts'
 
-export type RightTab = 'design' | 'prototype' | 'inspect'
+export type RightTab = 'design' | 'prototype' | 'inspect' | 'history'
 
 export interface EditorUIState {
   tool: ToolId
@@ -12,6 +12,8 @@ export interface EditorUIState {
   rightTab: RightTab
   /** The text node being edited on the canvas, if any. */
   editingText: NodeId | null
+  /** True when this person may only view the file (its room says so). */
+  readOnly: boolean
 }
 
 export interface EditorStore {
@@ -21,7 +23,7 @@ export interface EditorStore {
 }
 
 export function createEditorStore(initial: Partial<EditorUIState> = {}): EditorStore {
-  let state: EditorUIState = { tool: 'move', showUI: true, rightTab: 'design', editingText: null, ...initial }
+  let state: EditorUIState = { tool: 'move', showUI: true, rightTab: 'design', editingText: null, readOnly: false, ...initial }
   const listeners = new Set<() => void>()
   return {
     get: () => state,

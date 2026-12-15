@@ -5,15 +5,27 @@ import type { FileDoc } from '../doc/file.ts'
 import type { Selection } from './selection.ts'
 import { DesignPanel } from './DesignPanel.tsx'
 import { useSelection } from './use-doc.ts'
+import { HistoryPanel, type VersionApi } from './HistoryPanel.tsx'
 
 const tabs: { id: RightTab; label: string }[] = [
   { id: 'design', label: 'Design' },
   { id: 'prototype', label: 'Prototype' },
   { id: 'inspect', label: 'Inspect' },
+  { id: 'history', label: 'History' },
 ]
 
-// Design, prototype and inspect tabs. The design tab shows the selection's properties (E-09).
-export function RightPanel({ file, selection }: { file: FileDoc | null; selection: Selection }) {
+export interface RightPanelProps {
+  file: FileDoc | null
+  selection: Selection
+  /** Id of a file stored on the server; enables the history tab. */
+  serverFileId?: string
+  readOnly?: boolean
+  versionApi?: VersionApi
+}
+
+// Design, prototype, inspect and history tabs. The design tab shows the
+// selection's properties (E-09); history lists versions of a server file (D-07).
+export function RightPanel({ file, selection, serverFileId, readOnly, versionApi }: RightPanelProps) {
   const { store, actions } = useEditor()
   const selected = useSelection(selection)
   const tab = useEditorState(store, (s) => s.rightTab)
@@ -46,8 +58,8 @@ export function RightPanel({ file, selection }: { file: FileDoc | null; selectio
   }
   return (
     <aside aria-label="Properties" className="flex w-64 shrink-0 flex-col border-l border-slate-200 bg-white text-sm">
-      <div role="tablist" className="flex gap-1 border-b border-slate-200 px-2">
-        {tabs.map((t) => (
+      <div role="tablist" className="flex border-b border-slate-200 px-1">
+        {tabs.filter((t) => t.id !== 'history' || serverFileId).map((t) => (
           <button
             key={t.id}
             type="button"
@@ -63,7 +75,9 @@ export function RightPanel({ file, selection }: { file: FileDoc | null; selectio
         ))}
       </div>
       <div role="tabpanel" className="flex-1 overflow-auto text-slate-400">
-        {tab === 'design' && file && selected.length > 0 ? (
+        {tab === 'history' && file && serverFileId ? (
+          <HistoryPanel file={file} fileId={serverFileId} readOnly={readOnly} api={versionApi} />
+        ) : tab === 'design' && file && selected.length > 0 ? (
           <DesignPanel file={file} ids={selected} />
         ) : (
           <p className="p-3">Select a layer to see its properties</p>
