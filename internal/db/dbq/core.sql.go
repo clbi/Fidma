@@ -36,7 +36,7 @@ func (q *Queries) AppendFileUpdate(ctx context.Context, arg AppendFileUpdatePara
 
 const createFile = `-- name: CreateFile :one
 INSERT INTO files (project_id, name, schema_version, created_by) VALUES ($1, $2, $3, $4)
-RETURNING id, project_id, name, schema_version, created_by, created_at, updated_at, edited_at, trashed_at
+RETURNING id, project_id, name, schema_version, created_by, created_at, updated_at, edited_at, trashed_at, thumbnail, thumbnail_type
 `
 
 type CreateFileParams struct {
@@ -64,6 +64,8 @@ func (q *Queries) CreateFile(ctx context.Context, arg CreateFileParams) (File, e
 		&i.UpdatedAt,
 		&i.EditedAt,
 		&i.TrashedAt,
+		&i.Thumbnail,
+		&i.ThumbnailType,
 	)
 	return i, err
 }
@@ -148,7 +150,7 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 }
 
 const getFile = `-- name: GetFile :one
-SELECT id, project_id, name, schema_version, created_by, created_at, updated_at, edited_at, trashed_at FROM files WHERE id = $1
+SELECT id, project_id, name, schema_version, created_by, created_at, updated_at, edited_at, trashed_at, thumbnail, thumbnail_type FROM files WHERE id = $1
 `
 
 func (q *Queries) GetFile(ctx context.Context, id uuid.UUID) (File, error) {
@@ -164,6 +166,8 @@ func (q *Queries) GetFile(ctx context.Context, id uuid.UUID) (File, error) {
 		&i.UpdatedAt,
 		&i.EditedAt,
 		&i.TrashedAt,
+		&i.Thumbnail,
+		&i.ThumbnailType,
 	)
 	return i, err
 }

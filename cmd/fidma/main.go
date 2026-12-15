@@ -29,6 +29,7 @@ import (
 	"github.com/clbi/fidma/internal/db"
 	"github.com/clbi/fidma/internal/server"
 	"github.com/clbi/fidma/internal/web"
+	"github.com/clbi/fidma/internal/workspace"
 )
 
 func main() {
@@ -127,6 +128,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready chan<
 		Authenticate: authSvc.Middleware,
 	})
 	authSvc.Register(handler)
+	workspace.New(pool, log).Register(handler)
 	go housekeeping(ctx, log, authSvc.Cleanup)
 	srv := &http.Server{
 		Handler:           handler,

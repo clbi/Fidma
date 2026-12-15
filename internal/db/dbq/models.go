@@ -32,6 +32,16 @@ type File struct {
 	UpdatedAt     time.Time     `json:"updatedAt"`
 	EditedAt      time.Time     `json:"editedAt"`
 	TrashedAt     *time.Time    `json:"trashedAt"`
+	Thumbnail     []byte        `json:"thumbnail"`
+	ThumbnailType string        `json:"thumbnailType"`
+}
+
+type FileMember struct {
+	FileID    uuid.UUID     `json:"fileId"`
+	UserID    uuid.UUID     `json:"userId"`
+	Role      int16         `json:"role"`
+	CreatedBy uuid.NullUUID `json:"createdBy"`
+	CreatedAt time.Time     `json:"createdAt"`
 }
 
 type FileSnapshot struct {
@@ -86,6 +96,14 @@ type Project struct {
 	TrashedAt *time.Time    `json:"trashedAt"`
 }
 
+type ProjectMember struct {
+	ProjectID uuid.UUID     `json:"projectId"`
+	UserID    uuid.UUID     `json:"userId"`
+	Role      int16         `json:"role"`
+	CreatedBy uuid.NullUUID `json:"createdBy"`
+	CreatedAt time.Time     `json:"createdAt"`
+}
+
 type Session struct {
 	TokenHash  []byte    `json:"tokenHash"`
 	UserID     uuid.UUID `json:"userId"`
@@ -102,6 +120,14 @@ type Team struct {
 	CreatedBy uuid.NullUUID `json:"createdBy"`
 	CreatedAt time.Time     `json:"createdAt"`
 	UpdatedAt time.Time     `json:"updatedAt"`
+}
+
+type TeamMember struct {
+	TeamID    uuid.UUID     `json:"teamId"`
+	UserID    uuid.UUID     `json:"userId"`
+	Role      int16         `json:"role"`
+	CreatedBy uuid.NullUUID `json:"createdBy"`
+	CreatedAt time.Time     `json:"createdAt"`
 }
 
 type User struct {
