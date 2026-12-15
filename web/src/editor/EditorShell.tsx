@@ -91,7 +91,7 @@ function Layout({ fileId, openFile }: { fileId: string; openFile: FileOpener }) 
             </p>
           </div>
         )}
-        {showUI && <RightPanel file={loaded.status === 'ready' ? loaded.file : null} selection={selection} />}
+        {showUI && <RightPanel file={loaded.status === 'ready' ? loaded.file : null} selection={selection} images={assets} />}
       </div>
     </div>
   )

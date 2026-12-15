@@ -5,6 +5,8 @@ import type { FileDoc } from '../doc/file.ts'
 import type { Selection } from './selection.ts'
 import { DesignPanel } from './DesignPanel.tsx'
 import { useSelection } from './use-doc.ts'
+import { ExportSection } from '../output/ExportSection.tsx'
+import type { ImageUrls } from '../output/export/run.ts'
 
 const tabs: { id: RightTab; label: string }[] = [
   { id: 'design', label: 'Design' },
@@ -13,7 +15,7 @@ const tabs: { id: RightTab; label: string }[] = [
 ]
 
 // Design, prototype and inspect tabs. The design tab shows the selection's properties (E-09).
-export function RightPanel({ file, selection }: { file: FileDoc | null; selection: Selection }) {
+export function RightPanel({ file, selection, images }: { file: FileDoc | null; selection: Selection; images?: ImageUrls }) {
   const { store, actions } = useEditor()
   const selected = useSelection(selection)
   const tab = useEditorState(store, (s) => s.rightTab)
@@ -68,6 +70,7 @@ export function RightPanel({ file, selection }: { file: FileDoc | null; selectio
         ) : (
           <p className="p-3">Select a layer to see its properties</p>
         )}
+        {tab === 'design' && file && <ExportSection file={file} ids={selected} pageId={file.pages()[0]?.id} images={images} />}
       </div>
     </aside>
   )
