@@ -171,7 +171,13 @@ export interface paths {
         delete: operations["deleteUser"];
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Make a person an admin or take admin away (admins)
+         * @description An admin cannot take admin away from themselves, and the last admin
+         *     stays an admin. The bootstrap admin is made an admin again when they
+         *     sign in.
+         */
+        patch: operations["updateUser"];
         trace?: never;
     };
     "/users/{userId}/password-reset": {
@@ -1175,6 +1181,9 @@ export interface components {
             /** @default false */
             admin: boolean;
         };
+        UpdateUserRequest: {
+            admin: boolean;
+        };
         Invitation: {
             user: components["schemas"]["User"];
             /** @description One-time link where the person sets a password */
@@ -1188,6 +1197,8 @@ export interface components {
             email: string;
             name: string;
             avatarUrl: string;
+            /** @description Set in the user list (GET /users) and by updateUser */
+            admin?: boolean;
         };
         Me: components["schemas"]["User"] & {
             /** @description Manages users and settings of the installation */
@@ -2040,6 +2051,35 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateUser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                userId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateUserRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["User"];
+                };
             };
             400: components["responses"]["BadRequest"];
             403: components["responses"]["Forbidden"];
