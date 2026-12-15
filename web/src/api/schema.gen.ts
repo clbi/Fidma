@@ -632,6 +632,82 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/files/{fileId}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                fileId: components["parameters"]["FileId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Versions of the file, newest first (viewers)
+         * @description Checkpoints are saved automatically while a file is edited (at most
+         *     one per 30 minutes of editing, and one when the last person leaves
+         *     the file); named versions are saved by people. Restoring a version
+         *     is done by the client: it loads the version's content and writes
+         *     the difference into the live document as an ordinary edit, after
+         *     saving a named version of the current state.
+         */
+        get: operations["listFileVersions"];
+        put?: never;
+        /** Save the file's current stored state as a named version (editors) */
+        post: operations["createFileVersion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/files/{fileId}/versions/{versionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                fileId: components["parameters"]["FileId"];
+                versionId: components["parameters"]["VersionId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a named version (editors); checkpoints expire on their own */
+        delete: operations["deleteFileVersion"];
+        options?: never;
+        head?: never;
+        /** Name a version (editors); naming a checkpoint makes it a named version */
+        patch: operations["renameFileVersion"];
+        trace?: never;
+    };
+    "/files/{fileId}/versions/{versionId}/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                fileId: components["parameters"]["FileId"];
+                versionId: components["parameters"]["VersionId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The document as it was at the version (viewers)
+         * @description A version bundle: one or more Yjs updates, each as a 4-byte big
+         *     endian length followed by the update. Applying them all to an empty
+         *     Y.Doc gives the document at the version (`decodeVersion` in
+         *     web/src/doc/versions.ts). Versions never change, so the response is
+         *     cacheable.
+         */
+        get: operations["getFileVersionContent"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -877,6 +953,30 @@ export interface components {
             /** Format: date-time */
             createdAt: string;
         };
+        FileVersion: {
+            /** Format: int64 */
+            id: number;
+            /** Format: uuid */
+            fileId: string;
+            /** @enum {string} */
+            kind: "checkpoint" | "named";
+            /** @description Empty for checkpoints */
+            name: string;
+            /**
+             * Format: int64
+             * @description The version holds every update of the file's log up to this seq
+             */
+            upToSeq: number;
+            /** Format: date-time */
+            createdAt: string;
+            /**
+             * Format: uuid
+             * @description Who saved a named version; null for checkpoints
+             */
+            createdBy?: string | null;
+            /** @description That person's name, for the version list */
+            createdByName?: string;
+        };
         CreateShareLinkRequest: {
             /** @enum {string} */
             role: "viewer" | "commenter";
@@ -956,6 +1056,7 @@ export interface components {
         ResourceId: string;
         /** @description SHA-256 of the content, in lowercase hex */
         Hash: string;
+        VersionId: number;
         Limit: number;
     };
     requestBodies: never;
@@ -2172,6 +2273,138 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listFileVersions: {
+        parameters: {
+            query?: {
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path: {
+                fileId: components["parameters"]["FileId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileVersion"][];
+                };
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    createFileVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                fileId: components["parameters"]["FileId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NameRequest"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileVersion"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    deleteFileVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                fileId: components["parameters"]["FileId"];
+                versionId: components["parameters"]["VersionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    renameFileVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                fileId: components["parameters"]["FileId"];
+                versionId: components["parameters"]["VersionId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NameRequest"];
+            };
+        };
+        responses: {
+            /** @description Renamed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileVersion"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getFileVersionContent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                fileId: components["parameters"]["FileId"];
+                versionId: components["parameters"]["VersionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The bundle */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
             404: components["responses"]["NotFound"];
         };
     };
