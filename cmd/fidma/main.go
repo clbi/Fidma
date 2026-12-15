@@ -178,9 +178,8 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready chan<
 	return nil
 }
 
-// roomHandler serves file rooms. Access follows the file's role
-// (workspace.FileRole): no role looks like a missing file, viewers and
-// commenters join read-only. Logs are stored in Postgres.
+// roomHandler serves file rooms, with their logs in Postgres. Joining needs
+// at least the viewer role on the file; editors and owners may write.
 func roomHandler(cfg config.Config, log *slog.Logger, pool *pgxpool.Pool) http.Handler {
 	hub := room.NewHub(room.NewPGStore(pool), log)
 	var origins []string
@@ -190,7 +189,14 @@ func roomHandler(cfg config.Config, log *slog.Logger, pool *pgxpool.Pool) http.H
 	if cfg.DevMode {
 		origins = append(origins, "localhost:*", "127.0.0.1:*")
 	}
-	authorize := func(r *http.Request, fileID string) (room.Access, error) {
+	return hub.Handler(fileRoomAccess(pool), origins)
+}
+
+// fileRoomAccess decides who may join a file's room: viewers and commenters
+// read, editors and owners also write, and anyone else is told the file
+// does not exist, as the API does.
+func fileRoomAccess(pool *pgxpool.Pool) room.Authorize {
+	return func(r *http.Request, fileID string) (room.Access, error) {
 		p, ok := auth.PrincipalFrom(r.Context())
 		if !ok {
 			return room.Access{}, room.ErrUnauthenticated
@@ -203,7 +209,8 @@ func roomHandler(cfg config.Config, log *slog.Logger, pool *pgxpool.Pool) http.H
 		if err != nil {
 			return room.Access{}, err
 		}
-		if role == access.None {
+		if !role.Can(access.Viewer) {
+			// No difference between missing and forbidden, as in the API.
 			return room.Access{}, room.ErrNotFound
 		}
 		return room.Access{
@@ -211,7 +218,6 @@ func roomHandler(cfg config.Config, log *slog.Logger, pool *pgxpool.Pool) http.H
 			CanEdit: role.Can(access.Editor),
 		}, nil
 	}
-	return hub.Handler(authorize, origins)
 }
 
 // newAssets sets up image and font storage.

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -368,4 +369,26 @@ func TestHelloRequired(t *testing.T) {
 	c := s.dial(t, fileID)
 	c.update(1, "too early")
 	c.expectClose(websocket.StatusPolicyViolation)
+}
+
+func TestAccessIsRechecked(t *testing.T) {
+	var mu sync.Mutex
+	allowed := true
+	s := newServer(t, nil, func(*http.Request, string) (Access, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if !allowed {
+			return Access{}, ErrForbidden
+		}
+		return Access{CanEdit: true}, nil
+	})
+	s.hub.RecheckEvery = 20 * time.Millisecond
+	a, _ := s.join(t, 1, 0)
+	a.expect(MsgSynced)
+	mu.Lock()
+	allowed = false
+	mu.Unlock()
+	if _, err := a.read(); err == nil {
+		t.Fatal("connection still open after access was removed")
+	}
 }
