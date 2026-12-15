@@ -34,6 +34,7 @@ import { addAutoLayout } from '../doc/systems/layout.ts'
 import { bindClipboard } from './clipboard-binding.ts'
 import type { Presence } from './presence.ts'
 import { drawPresence } from './presence-overlay.ts'
+import { drawMeasurements } from '../output/inspect/measure.ts'
 
 /** Longest gap between the presses of a double click. */
 const DOUBLE_CLICK_MS = 400
@@ -107,6 +108,8 @@ export function EditorCanvas({ file, selection, fileId, assets, presence, onCanv
       let textEditor: TextEditor | null = null
       let vectorEditor: VectorEditor | null = null
       let panning = false
+      // Alt shows distances to the hovered layer (O-05).
+      let altHeld = false
       try {
         engine = new CanvasEngine(sceneCanvas, {
           scene,
@@ -129,6 +132,7 @@ export function EditorCanvas({ file, selection, fileId, assets, presence, onCanv
               marquee: shown.marquee,
               hideHandles: shown.transforming || textEditor?.editing != null || vectorEditor?.editing != null,
             })
+            if (store.get().rightTab === 'inspect' || altHeld) drawMeasurements(ctx, viewport, scene, selection.list, shown.hover)
             textEditor?.drawOverlay(ctx, viewport)
             vectorEditor?.drawOverlay(ctx, viewport)
             shown.drawOverlay?.(ctx, viewport)
@@ -413,6 +417,13 @@ export function EditorCanvas({ file, selection, fileId, assets, presence, onCanv
         const at = engine.viewport.screenToWorld({ x: e.clientX - r.left, y: e.clientY - r.top })
         void importImages([...(e.dataTransfer?.files ?? [])].filter(isImageFile), at)
       }
+      const onAlt = (e: KeyboardEvent) => {
+        if (e.altKey === altHeld) return
+        altHeld = e.altKey
+        engine.invalidate()
+      }
+      window.addEventListener('keydown', onAlt)
+      window.addEventListener('keyup', onAlt)
       window.addEventListener('paste', onPaste)
       host.addEventListener('dragover', onDragOver)
       host.addEventListener('drop', onDrop)
@@ -587,6 +598,8 @@ export function EditorCanvas({ file, selection, fileId, assets, presence, onCanv
         removeImageShortcut()
         removeComponentShortcuts.forEach((remove) => remove())
         window.removeEventListener('paste', onPaste)
+        window.removeEventListener('keydown', onAlt)
+        window.removeEventListener('keyup', onAlt)
         host.removeEventListener('dragover', onDragOver)
         host.removeEventListener('drop', onDrop)
         undo.destroy()
