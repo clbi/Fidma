@@ -1,5 +1,5 @@
 import { useCallback } from 'react'
-import { Canvas2DRenderer, CanvasEngine, canvasMeasurer, ImageCache, SpatialIndex, unionRects, type Viewport } from '../canvas'
+import { Canvas2DRenderer, CanvasEngine, canvasMeasurer, ImageCache, SpatialIndex, unionRects, type Rect, type Viewport } from '../canvas'
 import type { FileDoc } from '../doc/file.ts'
 import type { NodeId, Vec2 } from '../doc/schema.ts'
 import { importImageFiles, isImageFile, pickImageFiles, type AssetStore } from './assets.ts'
@@ -29,6 +29,8 @@ import { FileUndo } from '../doc/undo.ts'
 import { moveLayers, toggleFlag } from './layers.ts'
 import { createComponent, createInstance, detachInstance } from '../doc/systems/components.ts'
 import { bindClipboard } from './clipboard-binding.ts'
+import type { Presence } from './presence.ts'
+import { drawPresence } from './presence-overlay.ts'
 
 /** Longest gap between the presses of a double click. */
 const DOUBLE_CLICK_MS = 400
@@ -40,6 +42,8 @@ export interface EditorCanvasProps {
   fileId?: string
   /** Where images are stored and loaded from (E-07). */
   assets?: AssetStore
+  /** Other people in the file (K-01), for files in a room. */
+  presence?: Presence
 }
 
 /** Shortcuts that still work in a view-only file. */
@@ -58,7 +62,7 @@ interface Live {
  * The canvas of the open file: renders the first page, and routes pointer
  * input to the active tool. Pen, text and comment tools come later.
  */
-export function EditorCanvas({ file, selection, fileId, assets }: EditorCanvasProps) {
+export function EditorCanvas({ file, selection, fileId, assets, presence }: EditorCanvasProps) {
   const { store, shortcuts, actions } = useEditor()
 
   const mount = useCallback(
@@ -93,6 +97,7 @@ export function EditorCanvas({ file, selection, fileId, assets }: EditorCanvasPr
           overlay,
           cull: (rect, page) => index.cull(rect, page),
           drawOverlay: (ctx, viewport: Viewport) => {
+            if (presence) drawPresence(ctx, viewport, scene, engine.pageId, presence.snapshot.others)
             const shown = active ?? chosen() ?? tool
             if (!shown) return
             // Rulers are drawn after this, so the highlight is current.
@@ -514,7 +519,9 @@ export function EditorCanvas({ file, selection, fileId, assets }: EditorCanvasPr
 
       const unsubscribeSelection = selection.subscribe(() => {
         engine.invalidate()
+        presence?.publish({ selection: [...selection.list] })
       })
+      const stopPresence = presence ? bindPresence(presence, engine, host, selection) : () => {}
       // Drop selected nodes that a peer or undo removed.
       const unsubscribeFile = file.onChange((change) => {
         if (change.removed.size > 0) selection.retain((id) => scene.has(id))
@@ -550,6 +557,7 @@ export function EditorCanvas({ file, selection, fileId, assets }: EditorCanvasPr
         host.removeEventListener('pointercancel', onCancel)
         host.removeEventListener('pointerleave', onLeave)
         unsubscribeSelection()
+        stopPresence()
         unsubscribeFile()
         unsubscribeStore()
         engine.dispose()
@@ -559,11 +567,67 @@ export function EditorCanvas({ file, selection, fileId, assets }: EditorCanvasPr
         overlay.remove()
       }
     },
-    [file, selection, fileId, store, shortcuts, actions, assets],
+    [file, selection, fileId, store, shortcuts, actions, assets, presence],
   )
 
 
   return <CanvasHost mount={mount} />
+}
+
+/**
+ * Shares this person's page, pointer, selection and view with the others,
+ * redraws when they change, and moves the view along with the person being
+ * followed. Any change of view
+ * other than following, or a click on the canvas, stops following.
+ */
+function bindPresence(presence: Presence, engine: CanvasEngine, host: HTMLElement, selection: Selection): () => void {
+  const viewport = engine.viewport
+  presence.publish({ page: engine.pageId, selection: [...selection.list], viewport: viewport.visibleRect, cursor: null })
+  let applying = false
+  let shown: Rect | null = null
+  const follow = () => {
+    const person = presence.followed
+    presence.publish({ following: person?.clientId ?? null })
+    // Two people following each other would zoom out without end.
+    if (!person?.viewport || person.page !== engine.pageId || person.following === presence.clientId) return
+    if (shown && sameRect(shown, person.viewport)) return
+    shown = person.viewport
+    applying = true
+    viewport.zoomToFit(person.viewport, 0)
+    applying = false
+  }
+  const stopViewport = viewport.subscribe(() => {
+    presence.publish({ viewport: viewport.visibleRect })
+    // Any other change of view (keys, resize) ends following.
+    if (!applying) {
+      shown = null
+      presence.follow(null)
+    }
+  })
+  const stopPresence = presence.subscribe(() => {
+    follow()
+    engine.invalidate()
+  })
+  const onMove = (e: PointerEvent) => {
+    const r = host.getBoundingClientRect()
+    presence.publish({ cursor: viewport.screenToWorld({ x: e.clientX - r.left, y: e.clientY - r.top }) })
+  }
+  const onLeave = () => presence.publish({ cursor: null })
+  const unfollow = () => presence.follow(null)
+  host.addEventListener('pointermove', onMove)
+  host.addEventListener('pointerleave', onLeave)
+  host.addEventListener('pointerdown', unfollow, true)
+  return () => {
+    stopViewport()
+    stopPresence()
+    host.removeEventListener('pointermove', onMove)
+    host.removeEventListener('pointerleave', onLeave)
+    host.removeEventListener('pointerdown', unfollow, true)
+  }
+}
+
+function sameRect(a: Rect, b: Rect): boolean {
+  return a.minX === b.minX && a.minY === b.minY && a.maxX === b.maxX && a.maxY === b.maxY
 }
 
 interface ShortcutHooks {

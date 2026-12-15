@@ -6,6 +6,8 @@ import type { Selection } from './selection.ts'
 import { DesignPanel } from './DesignPanel.tsx'
 import { useSelection } from './use-doc.ts'
 import { HistoryPanel, type VersionApi } from './HistoryPanel.tsx'
+import { ExportSection } from '../output/ExportSection.tsx'
+import type { ImageUrls } from '../output/export/run.ts'
 
 const tabs: { id: RightTab; label: string }[] = [
   { id: 'design', label: 'Design' },
@@ -21,11 +23,13 @@ export interface RightPanelProps {
   serverFileId?: string
   readOnly?: boolean
   versionApi?: VersionApi
+  /** Where images of the file load from, for export. */
+  images?: ImageUrls
 }
 
 // Design, prototype, inspect and history tabs. The design tab shows the
 // selection's properties (E-09); history lists versions of a server file (D-07).
-export function RightPanel({ file, selection, serverFileId, readOnly, versionApi }: RightPanelProps) {
+export function RightPanel({ file, selection, serverFileId, readOnly, versionApi, images }: RightPanelProps) {
   const { store, actions } = useEditor()
   const selected = useSelection(selection)
   const tab = useEditorState(store, (s) => s.rightTab)
@@ -82,6 +86,7 @@ export function RightPanel({ file, selection, serverFileId, readOnly, versionApi
         ) : (
           <p className="p-3">Select a layer to see its properties</p>
         )}
+        {tab === 'design' && file && <ExportSection file={file} ids={selected} pageId={file.pages()[0]?.id} images={images} readOnly={readOnly} />}
       </div>
     </aside>
   )

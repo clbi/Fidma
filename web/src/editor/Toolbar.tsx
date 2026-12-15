@@ -1,5 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import type { RoomState } from '../doc/room.ts'
+import { Avatars } from './Avatars.tsx'
+import type { Presence } from './presence.ts'
 import { useEditor } from './hooks.ts'
 import { formatCombo } from './shortcuts.ts'
 import { useEditorState } from './store.ts'
@@ -19,7 +21,15 @@ function syncLabel(sync: RoomState): string {
   }
 }
 
-export function Toolbar({ fileName, sync = null }: { fileName: string; sync?: RoomState | null }) {
+export function Toolbar({
+  fileName,
+  sync = null,
+  presence,
+}: {
+  fileName: string
+  sync?: RoomState | null
+  presence?: Presence | null
+}) {
   const { store, actions } = useEditor()
   const active = useEditorState(store, (s) => s.tool)
   return (
@@ -52,12 +62,13 @@ export function Toolbar({ fileName, sync = null }: { fileName: string; sync?: Ro
         </button>
       </div>
       <div className="flex-1 truncate text-center text-sm text-slate-300">{fileName}</div>
-      <div className="flex w-24 justify-end">
+      <div className="flex min-w-24 items-center justify-end gap-2">
         {sync && (
           <span role="status" aria-label="Sync status" className="truncate rounded px-2 py-0.5 text-xs text-slate-400">
             {syncLabel(sync)}
           </span>
         )}
+        {presence && <Avatars presence={presence} />}
       </div>
     </header>
   )
