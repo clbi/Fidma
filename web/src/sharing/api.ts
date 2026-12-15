@@ -29,6 +29,15 @@ export const roleLabel: Record<Role, string> = {
   owner: 'Owner',
 }
 
+/** How long a new share link works; 0 is never. */
+export const linkDurations: Array<{ hours: number; label: string }> = [
+  { hours: 1, label: '1 hour' },
+  { hours: 24, label: '24 hours' },
+  { hours: 24 * 7, label: '7 days' },
+  { hours: 24 * 30, label: '30 days' },
+  { hours: 0, label: 'Never expires' },
+]
+
 const rank = (r: Role) => roles.indexOf(r)
 
 /** Whether someone with `role` may give or take away `other` (as the server decides). */
@@ -109,8 +118,10 @@ export function useShareActions(target: Pick<ShareTarget, 'kind' | 'id'>) {
       },
     }),
     createLink: useMutation({
-      mutationFn: async (role: 'viewer' | 'commenter') =>
-        throwIfError(await client.POST('/files/{fileId}/share-links', { params: { path: { fileId: target.id } }, body: { role } })),
+      mutationFn: async ({ role, expiresInHours }: { role: 'viewer' | 'commenter'; expiresInHours: number }) =>
+        throwIfError(
+          await client.POST('/files/{fileId}/share-links', { params: { path: { fileId: target.id } }, body: { role, expiresInHours } }),
+        ),
       onSuccess: () => qc.invalidateQueries({ queryKey: shareKeys.links(target.id) }),
     }),
     revokeLink: useMutation({

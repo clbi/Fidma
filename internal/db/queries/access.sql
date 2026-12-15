@@ -42,19 +42,21 @@ INSERT INTO file_members (file_id, user_id, role, created_by) VALUES (@file_id, 
 ON CONFLICT (file_id, user_id) DO UPDATE SET role = GREATEST(file_members.role, EXCLUDED.role);
 
 -- name: CreateShareLink :one
-INSERT INTO share_links (file_id, role, token_hash, created_by) VALUES (@file_id, @role, @token_hash, @created_by)
-RETURNING id, file_id, role, created_at;
+INSERT INTO share_links (file_id, role, token_hash, created_by, expires_at)
+VALUES (@file_id, @role, @token_hash, @created_by, sqlc.narg(expires_at)::timestamptz)
+RETURNING id, file_id, role, created_at, expires_at;
 
 -- name: ListShareLinks :many
-SELECT id, file_id, role, created_at FROM share_links
-WHERE file_id = $1 AND revoked_at IS NULL
+SELECT id, file_id, role, created_at, expires_at FROM share_links
+WHERE file_id = $1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > now())
 ORDER BY created_at;
 
 -- name: GetShareLink :one
 SELECT id, file_id, role, created_at, revoked_at FROM share_links WHERE id = $1;
 
 -- name: GetShareLinkByToken :one
-SELECT id, file_id, role FROM share_links WHERE token_hash = $1 AND revoked_at IS NULL;
+SELECT id, file_id, role FROM share_links
+WHERE token_hash = $1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > now());
 
 -- name: RevokeShareLink :exec
 UPDATE share_links SET revoked_at = now() WHERE id = $1 AND revoked_at IS NULL;

@@ -274,6 +274,7 @@ type ShareLink struct {
 	CreatedBy uuid.NullUUID `json:"createdBy"`
 	CreatedAt time.Time     `json:"createdAt"`
 	RevokedAt *time.Time    `json:"revokedAt"`
+	ExpiresAt *time.Time    `json:"expiresAt"`
 }
 
 type Team struct {

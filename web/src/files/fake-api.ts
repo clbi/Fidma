@@ -19,7 +19,7 @@ export interface FakeApi {
   users: User[]
   /** Direct roles, keyed by "kind/id". */
   members: Record<string, Array<{ userId: string; role: Role }>>
-  links: Array<{ id: string; fileId: string; role: 'viewer' | 'commenter'; createdAt: string }>
+  links: Array<{ id: string; fileId: string; role: 'viewer' | 'commenter'; createdAt: string; expiresAt?: string }>
 }
 
 let n = 0
@@ -106,7 +106,8 @@ export function fakeApi(opts: { signedIn?: boolean } = {}): FakeApi {
     }
     if ((g = m(/^\/files\/([^/]+)\/share-links$/))) {
       if (req.method === 'POST') {
-        const l = { id: id(), fileId: g[1], role: body.role, createdAt: now }
+        const hours = body.expiresInHours ?? 24
+        const l = { id: id(), fileId: g[1], role: body.role, createdAt: now, ...(hours ? { expiresAt: new Date(Date.parse(now) + hours * 3600_000).toISOString() } : {}) }
         state.links.push(l)
         return json({ ...l, url: `http://fidma.test/share/tok-${l.id}` }, 201)
       }

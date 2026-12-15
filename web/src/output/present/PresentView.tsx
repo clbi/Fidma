@@ -66,7 +66,7 @@ function ShareButton({ fileId, frameId }: { fileId: string; frameId: NodeId }) {
   const [copied, setCopied] = useState(false)
   const create = async () => {
     setError(null)
-    const res = await client.POST('/files/{fileId}/share-links', { params: { path: { fileId } }, body: { role: 'viewer' } })
+    const res = await client.POST('/files/{fileId}/share-links', { params: { path: { fileId } }, body: { role: 'viewer', expiresInHours: 24 } })
     if (!res.data?.url) {
       setError(res.response.status === 403 ? 'Only editors can share this file' : 'Could not make a link')
       return
@@ -86,7 +86,7 @@ function ShareButton({ fileId, frameId }: { fileId: string; frameId: NodeId }) {
             </p>
           ) : (
             <>
-              <p className="mb-2">Anyone signed in with this link can view the prototype.</p>
+              <p className="mb-2">Anyone signed in with this link can view the prototype for the next 24 hours.</p>
               <div className="flex gap-1">
                 <input aria-label="Share link" readOnly value={link ?? ''} className="min-w-0 flex-1 rounded border border-slate-200 px-2 py-1" onFocus={(e) => e.target.select()} />
                 <button

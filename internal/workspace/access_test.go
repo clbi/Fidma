@@ -2,9 +2,11 @@ package workspace_test
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 )
 
 // TestPermissionMatrix checks every role, given at each level, against the
@@ -197,5 +199,54 @@ func TestShareLinks(t *testing.T) {
 	late := a.signIn("late@example.com")
 	if code, _ := late.call("POST", "/api/v1/share/"+token, nil); code != 404 {
 		t.Fatalf("revoked link: %d", code)
+	}
+}
+
+func TestShareLinkExpiry(t *testing.T) {
+	a := newApp(t)
+	ada := a.signIn("ada@example.com")
+	team := ada.must(201, "POST", "/api/v1/teams", map[string]string{"name": "T"})
+	project := ada.must(201, "POST", "/api/v1/teams/"+team["id"].(string)+"/projects", map[string]string{"name": "P"})
+	fileID := ada.must(201, "POST", "/api/v1/projects/"+project["id"].(string)+"/files", nil)["id"].(string)
+	links := "/api/v1/files/" + fileID + "/share-links"
+
+	expiresIn := func(link map[string]any) time.Duration {
+		t.Helper()
+		at, err := time.Parse(time.RFC3339Nano, link["expiresAt"].(string))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return time.Until(at)
+	}
+	// A day by default, or what the creator asks for.
+	if d := expiresIn(ada.must(201, "POST", links, map[string]any{"role": "viewer"})); d < 23*time.Hour || d > 24*time.Hour {
+		t.Fatalf("default expiry in %v", d)
+	}
+	if d := expiresIn(ada.must(201, "POST", links, map[string]any{"role": "viewer", "expiresInHours": 168})); d < 167*time.Hour || d > 168*time.Hour {
+		t.Fatalf("week expiry in %v", d)
+	}
+	if never := ada.must(201, "POST", links, map[string]any{"role": "viewer", "expiresInHours": 0}); never["expiresAt"] != nil {
+		t.Fatalf("never expires = %v", never)
+	}
+	for _, h := range []int{-1, 8761} {
+		if code, _ := ada.call("POST", links, map[string]any{"role": "viewer", "expiresInHours": h}); code != 400 {
+			t.Fatalf("%d hours: %d", h, code)
+		}
+	}
+
+	// An expired link is not listed and gives no access.
+	link := ada.must(201, "POST", links, map[string]any{"role": "commenter", "expiresInHours": 1})
+	token := strings.TrimPrefix(link["url"].(string), a.srv.URL+"/share/")
+	if _, err := a.pool.Exec(context.Background(), "UPDATE share_links SET expires_at = now() - interval '1 minute' WHERE id = $1", link["id"]); err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range ada.list(links) {
+		if l["id"] == link["id"] {
+			t.Fatal("expired link is listed")
+		}
+	}
+	guest := a.signIn("guest@example.com")
+	if code, _ := guest.call("POST", "/api/v1/share/"+token, nil); code != 404 {
+		t.Fatalf("expired link: %d", code)
 	}
 }

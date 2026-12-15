@@ -3,6 +3,7 @@ import { SetupLink } from '../admin/People.tsx'
 import { errorMessage, useMe } from '../files/api.ts'
 import {
   givableRoles,
+  linkDurations,
   mayManage,
   roleLabel,
   useMembers,
@@ -283,6 +284,7 @@ function Links({ target }: { target: ShareTarget }) {
   const links = useShareLinks(target.id, true)
   const { createLink, revokeLink } = useShareActions(target)
   const [role, setRole] = useState<'viewer' | 'commenter'>('viewer')
+  const [hours, setHours] = useState(24)
   const [copied, setCopied] = useState(false)
   const created = createLink.data
   return (
@@ -294,13 +296,20 @@ function Links({ target }: { target: ShareTarget }) {
           <option value="viewer">{roleLabel.viewer}</option>
           <option value="commenter">{roleLabel.commenter}</option>
         </select>
+        <select aria-label="Link works for" className={select} value={hours} onChange={(e) => setHours(Number(e.target.value))}>
+          {linkDurations.map((d) => (
+            <option key={d.hours} value={d.hours}>
+              {d.label}
+            </option>
+          ))}
+        </select>
         <button
           type="button"
           className={button}
           disabled={createLink.isPending}
           onClick={() => {
             setCopied(false)
-            createLink.mutate(role)
+            createLink.mutate({ role, expiresInHours: hours })
           }}
         >
           Create link
@@ -308,7 +317,9 @@ function Links({ target }: { target: ShareTarget }) {
       </div>
       {created?.url && (
         <div className="mt-2 rounded bg-sky-50 p-2">
-          <p className="mb-1 text-xs">Copy the link now; it is only shown once.</p>
+          <p className="mb-1 text-xs">
+            Copy the link now; it is only shown once. {created.expiresAt ? `It works until ${formatTime(created.expiresAt)}.` : 'It never expires.'}
+          </p>
           <div className="flex gap-1">
             <input aria-label="New share link" readOnly value={created.url} onFocus={(e) => e.target.select()} className="min-w-0 flex-1 rounded border border-slate-300 bg-white px-2 py-1 font-mono text-xs" />
             <button type="button" className={button} onClick={() => void navigator.clipboard?.writeText(created.url ?? '').then(() => setCopied(true))}>
@@ -327,7 +338,7 @@ function Links({ target }: { target: ShareTarget }) {
           {links.data.map((l) => (
             <li key={l.id} className="flex items-center gap-2 py-1 text-xs">
               <span className="flex-1">
-                {roleLabel[l.role]} link, created {new Date(l.createdAt).toLocaleDateString()}
+                {roleLabel[l.role]} link, {l.expiresAt ? `expires ${formatTime(l.expiresAt)}` : 'never expires'}
               </span>
               <button type="button" className={button} disabled={revokeLink.isPending} onClick={() => revokeLink.mutate(l.id)}>
                 Revoke
@@ -338,4 +349,8 @@ function Links({ target }: { target: ShareTarget }) {
       )}
     </section>
   )
+}
+
+function formatTime(iso: string): string {
+  return new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 }

@@ -58,9 +58,16 @@ describe('share dialog', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Create link' }))
     const input = await within(dialog).findByLabelText('New share link')
     expect((input as HTMLInputElement).value).toMatch(/^http:\/\/fidma\.test\/share\/tok-/)
-    expect(await within(dialog).findByText(/Can comment link/)).toBeInTheDocument()
+    expect(await within(dialog).findByText(/Can comment link, expires/)).toBeInTheDocument()
+    expect(api.links[0].expiresAt).toBe('2026-12-16T12:00:00.000Z') // 24 hours by default
     fireEvent.click(within(dialog).getByRole('button', { name: 'Revoke' }))
     await waitFor(() => expect(api.links).toEqual([]))
+
+    fireEvent.change(within(dialog).getByLabelText('Link works for'), { target: { value: '0' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create link' }))
+    expect(await within(dialog).findByText(/It never expires/)).toBeInTheDocument()
+    expect(await within(dialog).findByText(/Can comment link, never expires/)).toBeInTheDocument()
+    expect(api.links[0].expiresAt).toBeUndefined()
   })
 
   test('share a project from its page', async () => {
