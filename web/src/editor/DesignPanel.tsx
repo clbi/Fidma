@@ -23,7 +23,7 @@ import {
   type PlacementField,
 } from './properties.ts'
 import { AutoLayoutPanel } from './AutoLayoutPanel.tsx'
-import { ComponentPanel } from './ComponentPanel.tsx'
+import { CombineVariants, ComponentPanel } from './ComponentPanel.tsx'
 import { ConstraintsPanel } from './ConstraintsPanel.tsx'
 import { PathPanel } from './PathPanel.tsx'
 import { TextPanel } from './TextPanel.tsx'
@@ -57,6 +57,7 @@ export function DesignPanel({ file, ids }: { file: FileDoc; ids: readonly NodeId
     <div className="text-slate-700">
       <AlignSection count={nodes.length} />
       {nodes.length === 1 && <ComponentPanel file={file} node={nodes[0]} />}
+      <CombineVariants file={file} ids={ids} />
       <LayoutSection file={file} nodes={nodes} />
       <AutoLayoutPanel file={file} nodes={nodes} />
       <ConstraintsPanel file={file} nodes={nodes} />
