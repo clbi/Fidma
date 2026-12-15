@@ -137,7 +137,10 @@ export interface paths {
         /** People in the installation, for sharing and mentions */
         get: operations["listUsers"];
         put?: never;
-        /** Create a local account and return its one-time setup link (admins) */
+        /**
+         * Create a local account and return its one-time setup link (admins)
+         * @description Inviting the email of a removed person brings their account back.
+         */
         post: operations["inviteUser"];
         delete?: never;
         options?: never;
@@ -159,10 +162,11 @@ export interface paths {
         post?: never;
         /**
          * Remove a person from the installation (admins)
-         * @description Signs the person out everywhere and removes their memberships,
-         *     sessions and notifications. Files, comments and versions stay;
-         *     their author shows as unknown. An admin cannot remove themselves
-         *     or the last admin.
+         * @description Disables the account: the person is signed out everywhere, can no
+         *     longer sign in and no longer shows in lists. Files, comments and
+         *     versions they made stay as they are. Inviting the same email again
+         *     brings the account back. An admin cannot remove themselves or the
+         *     last admin.
          */
         delete: operations["deleteUser"];
         options?: never;

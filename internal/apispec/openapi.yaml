@@ -190,6 +190,8 @@ paths:
       tags: [users]
       operationId: inviteUser
       summary: Create a local account and return its one-time setup link (admins)
+      description: |
+        Inviting the email of a removed person brings their account back.
       x-fidma-ticket: F-06
       requestBody:
         required: true
@@ -217,10 +219,11 @@ paths:
       operationId: deleteUser
       summary: Remove a person from the installation (admins)
       description: |
-        Signs the person out everywhere and removes their memberships,
-        sessions and notifications. Files, comments and versions stay;
-        their author shows as unknown. An admin cannot remove themselves
-        or the last admin.
+        Disables the account: the person is signed out everywhere, can no
+        longer sign in and no longer shows in lists. Files, comments and
+        versions they made stay as they are. Inviting the same email again
+        brings the account back. An admin cannot remove themselves or the
+        last admin.
       x-fidma-ticket: F-06
       x-fidma-planned: true
       responses:
