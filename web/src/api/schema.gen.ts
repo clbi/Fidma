@@ -667,6 +667,7 @@ export interface paths {
             };
             cookie?: never;
         };
+        /** The file's links that still work (not revoked or expired) */
         get: operations["listShareLinks"];
         put?: never;
         /** Create a link that gives anyone signed in view or comment access */
@@ -1415,6 +1416,11 @@ export interface components {
             url?: string;
             /** Format: date-time */
             createdAt: string;
+            /**
+             * Format: date-time
+             * @description When the link stops working; absent for a link that never expires
+             */
+            expiresAt?: string;
         };
         /**
          * @description Where a thread's pin is: a point on a page in world units, or a
@@ -1615,6 +1621,12 @@ export interface components {
         CreateShareLinkRequest: {
             /** @enum {string} */
             role: "viewer" | "commenter";
+            /**
+             * @description How long the link works, in hours from now; 24 when left out,
+             *     0 means it never expires. Roles the link already gave stay
+             *     after it expires.
+             */
+            expiresInHours?: number;
         };
         AssistantInfo: {
             /** @description Whether the in-app assistant is configured */
@@ -3141,7 +3153,15 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
-            404: components["responses"]["NotFound"];
+            /** @description The link is unknown, revoked or expired */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
     listFileVersions: {

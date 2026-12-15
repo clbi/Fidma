@@ -905,6 +905,7 @@ paths:
     get:
       tags: [access]
       operationId: listShareLinks
+      summary: The file's links that still work (not revoked or expired)
       x-fidma-ticket: F-08
       responses:
         "200":
@@ -965,7 +966,11 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/File" }
         "401": { $ref: "#/components/responses/Unauthorized" }
-        "404": { $ref: "#/components/responses/NotFound" }
+        "404":
+          description: The link is unknown, revoked or expired
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
 
   /files/{fileId}/versions:
     parameters:
@@ -1947,6 +1952,10 @@ components:
           type: string
           description: Only in the response that creates the link
         createdAt: { type: string, format: date-time }
+        expiresAt:
+          type: string
+          format: date-time
+          description: When the link stops working; absent for a link that never expires
     CommentAnchor:
       type: object
       description: |
@@ -2175,6 +2184,14 @@ components:
         role:
           type: string
           enum: [viewer, commenter]
+        expiresInHours:
+          type: integer
+          minimum: 0
+          maximum: 8760
+          description: |
+            How long the link works, in hours from now; 24 when left out,
+            0 means it never expires. Roles the link already gave stay
+            after it expires.
     AssistantInfo:
       type: object
       required: [enabled, mcp]
