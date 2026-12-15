@@ -83,10 +83,11 @@ function SectionForm({ section, view }: { section: Section; view: View }) {
       <div className="mt-4 flex items-center gap-3">
         <button
           type="submit"
+          aria-label={`Save ${section.title.toLowerCase()}`}
           disabled={save.isPending || Object.keys(draft).length === 0}
           className="rounded bg-sky-600 px-3 py-1 text-sm text-white hover:bg-sky-700 disabled:opacity-50"
         >
-          Save {section.title.toLowerCase()}
+          Save
         </button>
         {save.isSuccess && <span className="text-sm text-green-700">Saved and in effect</span>}
         {save.error && <span className="text-sm text-red-600">{errorMessage(save.error)}</span>}
