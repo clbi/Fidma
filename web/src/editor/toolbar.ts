@@ -8,6 +8,9 @@ export type ToolId =
   | 'rectangle'
   | 'ellipse'
   | 'line'
+  | 'arrow'
+  | 'polygon'
+  | 'star'
   | 'pen'
   | 'text'
   | 'hand'
@@ -16,7 +19,8 @@ export type ToolId =
 export interface ToolInfo {
   id: ToolId
   label: string
-  keys: string
+  /** Shortcut that selects the tool; some tools have none. */
+  keys?: string
 }
 
 export const tools: readonly ToolInfo[] = [
@@ -25,6 +29,9 @@ export const tools: readonly ToolInfo[] = [
   { id: 'rectangle', label: 'Rectangle', keys: 'R' },
   { id: 'ellipse', label: 'Ellipse', keys: 'O' },
   { id: 'line', label: 'Line', keys: 'L' },
+  { id: 'arrow', label: 'Arrow', keys: 'Shift+L' },
+  { id: 'polygon', label: 'Polygon' },
+  { id: 'star', label: 'Star' },
   { id: 'pen', label: 'Pen', keys: 'P' },
   { id: 'text', label: 'Text', keys: 'T' },
   { id: 'hand', label: 'Hand', keys: 'H' },
