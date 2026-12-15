@@ -120,11 +120,21 @@ export class FileDoc {
    */
   static create(firstPage: Partial<NewNode<'page'>> = {}): FileDoc {
     const file = new FileDoc()
-    file.transact(() => {
-      file.meta.set('schemaVersion', SCHEMA_VERSION)
-      file.addPage({ name: 'Page 1', ...firstPage })
-    })
+    file.initialize(firstPage)
     return file
+  }
+
+  /**
+   * Fills an empty document as a new file: schema version and one page.
+   * Does nothing when the document has content. The room asks exactly one
+   * client to do this for a file with no stored content (D-03).
+   */
+  initialize(firstPage: Partial<NewNode<'page'>> = {}): void {
+    if (this.schemaVersion !== 0 || this.nodeMaps.size > 0) return
+    this.transact(() => {
+      this.meta.set('schemaVersion', SCHEMA_VERSION)
+      this.addPage({ name: 'Page 1', ...firstPage })
+    })
   }
 
   /** A FileDoc loaded from an encoded Yjs update (a snapshot or a merged log). */

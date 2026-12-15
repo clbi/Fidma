@@ -16,6 +16,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"syscall"
@@ -26,6 +27,7 @@ import (
 	"github.com/clbi/fidma/internal/buildinfo"
 	"github.com/clbi/fidma/internal/config"
 	"github.com/clbi/fidma/internal/db"
+	"github.com/clbi/fidma/internal/room"
 	"github.com/clbi/fidma/internal/server"
 	"github.com/clbi/fidma/internal/web"
 )
@@ -112,6 +114,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready chan<
 		Log:      log,
 		Ready:    pool.Ping,
 		Frontend: web.Handler(),
+		Rooms:    roomHandler(cfg, log),
 		DevMode:  cfg.DevMode,
 	})
 	srv := &http.Server{
@@ -149,6 +152,23 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready chan<
 	}
 	log.Info("stopped")
 	return nil
+}
+
+// roomHandler serves file rooms. Until accounts and permissions exist
+// (F-06, F-08) only development mode lets anyone in, and the log lives in
+// memory until D-04 stores it in Postgres.
+func roomHandler(cfg config.Config, log *slog.Logger) http.Handler {
+	hub := room.NewHub(room.NewMemoryStore(), log)
+	authorize := room.DenyAll
+	var origins []string
+	if u, err := url.Parse(cfg.BaseURL); err == nil && u.Host != "" {
+		origins = append(origins, u.Host)
+	}
+	if cfg.DevMode {
+		authorize = room.AllowAnonymous
+		origins = append(origins, "localhost:*", "127.0.0.1:*")
+	}
+	return hub.Handler(authorize, origins)
 }
 
 // openDB connects to the database, retrying for a while so the server can

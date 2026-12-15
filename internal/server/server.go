@@ -22,6 +22,9 @@ type Deps struct {
 	// Frontend serves the single-page app for every path the server does
 	// not handle itself.
 	Frontend http.Handler
+	// Rooms serves the live editing websocket of a file (internal/room),
+	// at GET /rooms/{fileId}. Nil leaves the route out.
+	Rooms http.Handler
 	// DevMode relaxes production-only behaviour.
 	DevMode bool
 }
@@ -50,6 +53,9 @@ func New(deps Deps) *Server {
 	s.mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not_found"})
 	})
+	if deps.Rooms != nil {
+		s.mux.Handle("GET /rooms/{fileId}", deps.Rooms)
+	}
 	s.mux.Handle("/", deps.Frontend)
 	s.handler = recoverer(deps.Log, accessLog(deps.Log, securityHeaders(s.mux)))
 	return s
