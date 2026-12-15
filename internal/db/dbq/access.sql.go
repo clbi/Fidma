@@ -24,8 +24,9 @@ func (q *Queries) CountTeamOwners(ctx context.Context, teamID uuid.UUID) (int64,
 }
 
 const createShareLink = `-- name: CreateShareLink :one
-INSERT INTO share_links (file_id, role, token_hash, created_by) VALUES ($1, $2, $3, $4)
-RETURNING id, file_id, role, created_at
+INSERT INTO share_links (file_id, role, token_hash, created_by, expires_at)
+VALUES ($1, $2, $3, $4, $5::timestamptz)
+RETURNING id, file_id, role, created_at, expires_at
 `
 
 type CreateShareLinkParams struct {
@@ -33,13 +34,15 @@ type CreateShareLinkParams struct {
 	Role      int16         `json:"role"`
 	TokenHash []byte        `json:"tokenHash"`
 	CreatedBy uuid.NullUUID `json:"createdBy"`
+	ExpiresAt *time.Time    `json:"expiresAt"`
 }
 
 type CreateShareLinkRow struct {
-	ID        uuid.UUID `json:"id"`
-	FileID    uuid.UUID `json:"fileId"`
-	Role      int16     `json:"role"`
-	CreatedAt time.Time `json:"createdAt"`
+	ID        uuid.UUID  `json:"id"`
+	FileID    uuid.UUID  `json:"fileId"`
+	Role      int16      `json:"role"`
+	CreatedAt time.Time  `json:"createdAt"`
+	ExpiresAt *time.Time `json:"expiresAt"`
 }
 
 func (q *Queries) CreateShareLink(ctx context.Context, arg CreateShareLinkParams) (CreateShareLinkRow, error) {
@@ -48,6 +51,7 @@ func (q *Queries) CreateShareLink(ctx context.Context, arg CreateShareLinkParams
 		arg.Role,
 		arg.TokenHash,
 		arg.CreatedBy,
+		arg.ExpiresAt,
 	)
 	var i CreateShareLinkRow
 	err := row.Scan(
@@ -55,6 +59,7 @@ func (q *Queries) CreateShareLink(ctx context.Context, arg CreateShareLinkParams
 		&i.FileID,
 		&i.Role,
 		&i.CreatedAt,
+		&i.ExpiresAt,
 	)
 	return i, err
 }
@@ -168,7 +173,8 @@ func (q *Queries) GetShareLink(ctx context.Context, id uuid.UUID) (GetShareLinkR
 }
 
 const getShareLinkByToken = `-- name: GetShareLinkByToken :one
-SELECT id, file_id, role FROM share_links WHERE token_hash = $1 AND revoked_at IS NULL
+SELECT id, file_id, role FROM share_links
+WHERE token_hash = $1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > now())
 `
 
 type GetShareLinkByTokenRow struct {
@@ -304,16 +310,17 @@ func (q *Queries) ListProjectMembers(ctx context.Context, projectID uuid.UUID) (
 }
 
 const listShareLinks = `-- name: ListShareLinks :many
-SELECT id, file_id, role, created_at FROM share_links
-WHERE file_id = $1 AND revoked_at IS NULL
+SELECT id, file_id, role, created_at, expires_at FROM share_links
+WHERE file_id = $1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > now())
 ORDER BY created_at
 `
 
 type ListShareLinksRow struct {
-	ID        uuid.UUID `json:"id"`
-	FileID    uuid.UUID `json:"fileId"`
-	Role      int16     `json:"role"`
-	CreatedAt time.Time `json:"createdAt"`
+	ID        uuid.UUID  `json:"id"`
+	FileID    uuid.UUID  `json:"fileId"`
+	Role      int16      `json:"role"`
+	CreatedAt time.Time  `json:"createdAt"`
+	ExpiresAt *time.Time `json:"expiresAt"`
 }
 
 func (q *Queries) ListShareLinks(ctx context.Context, fileID uuid.UUID) ([]ListShareLinksRow, error) {
@@ -330,6 +337,7 @@ func (q *Queries) ListShareLinks(ctx context.Context, fileID uuid.UUID) ([]ListS
 			&i.FileID,
 			&i.Role,
 			&i.CreatedAt,
+			&i.ExpiresAt,
 		); err != nil {
 			return nil, err
 		}
