@@ -180,10 +180,9 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready chan<
 
 // roomHandler serves file rooms. Access follows the file's role
 // (workspace.FileRole): no role looks like a missing file, viewers and
-// commenters join read-only. The log lives in memory until D-04 stores it in
-// Postgres.
+// commenters join read-only. Logs are stored in Postgres.
 func roomHandler(cfg config.Config, log *slog.Logger, pool *pgxpool.Pool) http.Handler {
-	hub := room.NewHub(room.NewMemoryStore(), log)
+	hub := room.NewHub(room.NewPGStore(pool), log)
 	var origins []string
 	if u, err := url.Parse(cfg.BaseURL); err == nil && u.Host != "" {
 		origins = append(origins, u.Host)

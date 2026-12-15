@@ -1,6 +1,7 @@
 // UI state of the editor shell: active tool and which panels are shown.
 // Document state lives in the Yjs doc (D-02), not here.
 import { useSyncExternalStore } from 'react'
+import type { NodeId } from '../doc/schema.ts'
 import type { ToolId } from './toolbar.ts'
 
 export type RightTab = 'design' | 'prototype' | 'inspect'
@@ -9,6 +10,8 @@ export interface EditorUIState {
   tool: ToolId
   showUI: boolean
   rightTab: RightTab
+  /** The text node being edited on the canvas, if any. */
+  editingText: NodeId | null
 }
 
 export interface EditorStore {
@@ -18,7 +21,7 @@ export interface EditorStore {
 }
 
 export function createEditorStore(initial: Partial<EditorUIState> = {}): EditorStore {
-  let state: EditorUIState = { tool: 'move', showUI: true, rightTab: 'design', ...initial }
+  let state: EditorUIState = { tool: 'move', showUI: true, rightTab: 'design', editingText: null, ...initial }
   const listeners = new Set<() => void>()
   return {
     get: () => state,

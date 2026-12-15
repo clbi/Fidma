@@ -1,10 +1,16 @@
 import { createContext } from 'react'
 import type { ShortcutRegistry } from './shortcuts.ts'
 import type { EditorStore } from './store.ts'
+import type { ListType, NodeId, TextAlign, TextStyle } from '../doc/schema.ts'
 import type { FramePreset } from './tools/frame-presets.ts'
 
 export interface CanvasActions {
   addFramePreset: (preset: FramePreset) => void
+  textStyle: (id: NodeId, patch: Partial<TextStyle>) => void
+  textList: (id: NodeId, listType: ListType) => void
+  textAlign: (id: NodeId, align: TextAlign) => void
+  /** The text node being edited and its selected range. */
+  textEditing: () => { id: NodeId; start: number; end: number } | null
 }
 
 /** Commands the open canvas offers to panels. They do nothing while no canvas is mounted. */
@@ -25,6 +31,22 @@ export class EditorActions {
 
   addFramePreset(preset: FramePreset): void {
     this.canvas?.addFramePreset(preset)
+  }
+
+  textStyle(id: NodeId, patch: Partial<TextStyle>): void {
+    this.canvas?.textStyle(id, patch)
+  }
+
+  textList(id: NodeId, listType: ListType): void {
+    this.canvas?.textList(id, listType)
+  }
+
+  textAlign(id: NodeId, align: TextAlign): void {
+    this.canvas?.textAlign(id, align)
+  }
+
+  textEditing(): { id: NodeId; start: number; end: number } | null {
+    return this.canvas?.textEditing() ?? null
   }
 }
 

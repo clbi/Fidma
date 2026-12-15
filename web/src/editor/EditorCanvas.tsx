@@ -1,5 +1,5 @@
 import { useCallback } from 'react'
-import { CanvasEngine, SpatialIndex, unionRects, type Viewport } from '../canvas'
+import { Canvas2DRenderer, CanvasEngine, canvasMeasurer, SpatialIndex, unionRects, type Viewport } from '../canvas'
 import type { FileDoc } from '../doc/file.ts'
 import type { NodeId } from '../doc/schema.ts'
 import { CanvasHost } from './CanvasHost.tsx'
@@ -11,12 +11,17 @@ import type { Shortcut } from './shortcuts.ts'
 import { LineTool } from './tools/line.ts'
 import { SelectTool, writePatches } from './tools/select.ts'
 import { ShapeTool } from './tools/shape.ts'
+import { TextTool } from './tools/text.ts'
+import { TextEditor } from './text-editor.ts'
 import type { CanvasTool, ToolContext, ToolPointer } from './tools/types.ts'
 import type { ToolId } from './toolbar.ts'
 import { PRESET_GAP } from './tools/frame-presets.ts'
 import { isMac } from './shortcuts.ts'
 import { cursorFor } from './cursors.ts'
 import { moveNodes, topLevel } from './transform.ts'
+
+/** Longest gap between the presses of a double click. */
+const DOUBLE_CLICK_MS = 400
 
 export interface EditorCanvasProps {
   file: FileDoc
@@ -60,6 +65,7 @@ export function EditorCanvas({ file, selection }: EditorCanvasProps) {
       const index = new SpatialIndex(scene)
       let engine: CanvasEngine
       let tool: CanvasTool | null = null
+      let textEditor: TextEditor | null = null
       let panning = false
       try {
         engine = new CanvasEngine(sceneCanvas, {
@@ -77,8 +83,9 @@ export function EditorCanvas({ file, selection }: EditorCanvasProps) {
               selection: selection.list,
               hover: shown.hover,
               marquee: shown.marquee,
-              hideHandles: shown.transforming,
+              hideHandles: shown.transforming || textEditor?.editing != null,
             })
+            textEditor?.drawOverlay(ctx, viewport)
           },
           input: { onPanningChange: (p) => {
             panning = p
@@ -103,7 +110,19 @@ export function EditorCanvas({ file, selection }: EditorCanvasProps) {
         zoom: () => engine.viewport.zoom,
         invalidate: () => engine.invalidate(),
         setTool: (id) => store.set({ tool: id }),
+        editText: (id, at) => textEditor?.start(id, at),
       }
+      const renderer = engine.renderer
+      if (renderer instanceof Canvas2DRenderer) {
+        textEditor = new TextEditor({
+          ...ctx,
+          host,
+          layout: (node) => renderer.textLayout(node),
+          measurer: canvasMeasurer(),
+          onChange: () => store.set({ editingText: textEditor?.editing ?? null }),
+        })
+      }
+      const texts = textEditor
       const select = new SelectTool(ctx)
       const canvasTools: Partial<Record<ToolId, CanvasTool>> = {
         move: select,
@@ -114,13 +133,29 @@ export function EditorCanvas({ file, selection }: EditorCanvasProps) {
         star: new ShapeTool('star', ctx),
         line: new LineTool('line', ctx),
         arrow: new LineTool('arrow', ctx),
+        text: new TextTool(ctx),
       }
       const chosen = () => canvasTools[store.get().tool] ?? null
       // The tool that got the pointer down keeps the gesture, even if the tool changes meanwhile.
       let active: CanvasTool | null = null
       tool = select
       const live: Live = { tool: select, active: () => active, engine, pageId }
-      const removeShortcuts = selectionShortcuts(file, selection, live).map((sc) => shortcuts.register(sc))
+      const removeShortcuts = [
+        ...selectionShortcuts(file, selection, live, () => {
+          if (!texts?.editing) return false
+          texts.finish()
+          return true
+        }),
+        {
+          id: 'text.edit',
+          keys: 'Enter',
+          description: 'Edit the selected text',
+          run: () => {
+            const [id] = selection.list
+            if (selection.size === 1 && scene.get(id)?.type === 'text') texts?.start(id, 'all')
+          },
+        },
+      ].map((sc) => shortcuts.register(sc))
       const detachActions = actions.attach({ addFramePreset: (preset) => {
         const page = engine.pageId
         const bounds = engine.pageBounds(page)
@@ -133,7 +168,16 @@ export function EditorCanvas({ file, selection }: EditorCanvasProps) {
         selection.set([frame.id])
         engine.zoomToNodes([frame.id])
         store.set({ tool: 'move' })
-      } })
+      },
+      textStyle: (id, patch) => texts?.applyStyle(id, patch),
+      textList: (id, listType) => texts?.setListType(id, listType),
+      textAlign: (id, align) => texts?.setAlign(id, align),
+      textEditing: () => {
+        const id = texts?.editing
+        const range = texts?.range
+        return id && range ? { id, ...range } : null
+      },
+      })
 
       const updateCursor = () => {
         const name = store.get().tool
@@ -141,6 +185,13 @@ export function EditorCanvas({ file, selection }: EditorCanvasProps) {
       }
 
       const mac = isMac()
+      // PointerEvent.detail is 0 in Chromium, so double clicks are counted here.
+      let lastDown = { time: 0, x: 0, y: 0, clicks: 0 }
+      const countClicks = (e: PointerEvent) => {
+        const near = Math.hypot(e.clientX - lastDown.x, e.clientY - lastDown.y) < 5
+        const clicks = near && e.timeStamp - lastDown.time < DOUBLE_CLICK_MS ? lastDown.clicks + 1 : 1
+        lastDown = { time: e.timeStamp, x: e.clientX, y: e.clientY, clicks }
+      }
       const pointer = (e: PointerEvent): ToolPointer => {
         const r = host.getBoundingClientRect()
         const screen = { x: e.clientX - r.left, y: e.clientY - r.top }
@@ -150,16 +201,26 @@ export function EditorCanvas({ file, selection }: EditorCanvasProps) {
           shift: e.shiftKey,
           alt: e.altKey,
           mod: mac ? e.metaKey : e.ctrlKey,
-          clicks: e.detail,
+          clicks: e.type === 'pointerdown' ? lastDown.clicks : 1,
         }
       }
 
       let handDrag: { x: number; y: number } | null = null
+      let textDrag = false
       let captured: number | null = null
       const onDown = (e: PointerEvent) => {
         if (e.button !== 0) return
+        countClicks(e)
         host.setPointerCapture?.(e.pointerId)
         captured = e.pointerId
+        if (texts?.editing) {
+          const p = pointer(e)
+          if (texts.pointerDown(p.world, p.shift, p.clicks)) {
+            e.preventDefault()
+            textDrag = true
+            return
+          }
+        }
         if (store.get().tool === 'hand') {
           handDrag = { x: e.clientX, y: e.clientY }
           return
@@ -169,6 +230,10 @@ export function EditorCanvas({ file, selection }: EditorCanvasProps) {
         updateCursor()
       }
       const onMove = (e: PointerEvent) => {
+        if (textDrag) {
+          texts?.pointerMove(pointer(e).world)
+          return
+        }
         if (handDrag) {
           engine.viewport.panBy(e.clientX - handDrag.x, e.clientY - handDrag.y)
           handDrag = { x: e.clientX, y: e.clientY }
@@ -182,6 +247,11 @@ export function EditorCanvas({ file, selection }: EditorCanvasProps) {
           host.releasePointerCapture?.(e.pointerId)
           captured = null
         }
+        if (textDrag) {
+          textDrag = false
+          texts?.pointerUp()
+          return
+        }
         if (handDrag) {
           handDrag = null
           return
@@ -193,6 +263,7 @@ export function EditorCanvas({ file, selection }: EditorCanvasProps) {
       }
       const onCancel = () => {
         handDrag = null
+        textDrag = false
         active?.cancel()
         active = null
       }
@@ -210,12 +281,21 @@ export function EditorCanvas({ file, selection }: EditorCanvasProps) {
       const unsubscribeFile = file.onChange((change) => {
         if (change.removed.size > 0) selection.retain((id) => scene.has(id))
       })
-      const unsubscribeStore = store.subscribe(updateCursor)
+      let lastTool = store.get().tool
+      const unsubscribeStore = store.subscribe(() => {
+        const toolNow = store.get().tool
+        if (toolNow !== lastTool) {
+          lastTool = toolNow
+          if (toolNow !== 'move' && texts?.editing) texts.stop()
+        }
+        updateCursor()
+      })
       updateCursor()
 
       return () => {
         removeShortcuts.forEach((remove) => remove())
         detachActions()
+        texts?.dispose()
         host.removeEventListener('pointerdown', onDown)
         host.removeEventListener('pointermove', onMove)
         host.removeEventListener('pointerup', onUp)
@@ -238,7 +318,7 @@ export function EditorCanvas({ file, selection }: EditorCanvasProps) {
   return <CanvasHost mount={mount} />
 }
 
-function selectionShortcuts(file: FileDoc, selection: Selection, l: Live): Shortcut[] {
+function selectionShortcuts(file: FileDoc, selection: Selection, l: Live, finishText: () => boolean): Shortcut[] {
   const nudge = (dx: number, dy: number) => () => {
     if (selection.size === 0) return
     const patches = moveNodes(l.engine.scene, selection.list.filter((id) => !l.engine.scene.isLocked(id)), { x: dx, y: dy })
@@ -278,6 +358,7 @@ function selectionShortcuts(file: FileDoc, selection: Selection, l: Live): Short
       keys: 'Escape',
       description: 'Select parent, or clear the selection',
       run: () => {
+        if (finishText()) return
         const active = l.active()
         if (active && active.gesture !== 'idle') {
           active.cancel()
