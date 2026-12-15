@@ -136,6 +136,8 @@ export function createInstance(
     width: main.width,
     height: main.height,
     rotation: 0,
+    layoutSizingHorizontal: main.layoutSizingHorizontal,
+    layoutSizingVertical: main.layoutSizingVertical,
   })
 }
 

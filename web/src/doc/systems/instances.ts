@@ -22,6 +22,7 @@ import {
   type NodeId,
   type SceneNode,
 } from '../schema.ts'
+import { isAutoLayout, relayout } from './layout.ts'
 
 /**
  * Fields an instance keeps as its own. Every other field comes from the main
@@ -220,7 +221,45 @@ function expand(
 export function expandInstance(source: ComponentSource, instance: InstanceNode): Expansion {
   const out: Expansion = { root: instance, nodes: [], components: new Set() }
   out.root = expand(source, instance, instance.id, (p) => overrideAt(instance.overrides, p), out, [])
+  layoutExpansion(out)
   return out
+}
+
+/**
+ * Runs auto layout on what an instance shows (S-03): its size or overrides
+ * may differ from the main component's, which was laid out for its own.
+ */
+function layoutExpansion(out: Expansion): void {
+  const byId = new Map<NodeId, SceneNode>([[out.root.id, out.root]])
+  const children = new Map<NodeId, SceneNode[]>()
+  for (const n of out.nodes) {
+    byId.set(n.id, n)
+    const list = children.get(n.parentId!)
+    if (list) list.push(n)
+    else children.set(n.parentId!, [n])
+  }
+  const frames = [...byId.values()].filter((n) => isAutoLayout(n)).map((n) => n.id)
+  if (frames.length === 0) return
+  const index = new Map<NodeId, number>(out.nodes.map((n, i) => [n.id, i]))
+  relayout(
+    {
+      node: (id) => byId.get(id) ?? null,
+      children: (id) => children.get(id) ?? [],
+      parentOf: (id) => (id === out.root.id ? null : (byId.get(id)?.parentId ?? null)),
+      write: (id, patch) => {
+        const next = { ...byId.get(id)!, ...patch } as SceneNode
+        byId.set(id, next)
+        if (id === out.root.id) out.root = next as InstanceNode
+        else out.nodes[index.get(id)!] = next
+        const parent = next.parentId
+        if (id !== out.root.id && parent) {
+          const list = children.get(parent)!
+          list[list.findIndex((c) => c.id === id)] = next
+        }
+      },
+    },
+    frames,
+  )
 }
 
 /** Splits a derived id into the stored instance and the override path. */

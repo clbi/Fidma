@@ -23,6 +23,7 @@ export interface CanvasActions {
   placeImages: () => void
   chooseImage: () => Promise<string | null>
   createComponent: () => void
+  addAutoLayout: () => void
   detachInstance: () => void
   insertInstance: (componentId: NodeId, fileId: string | null) => void
   reveal: (ids: readonly NodeId[]) => void
@@ -97,6 +98,11 @@ export class EditorActions {
   /** Makes a component from the selection (S-01). */
   createComponent(): void {
     this.canvas?.createComponent()
+  }
+
+  /** Turns on auto layout for the selection (S-03). */
+  addAutoLayout(): void {
+    this.canvas?.addAutoLayout()
   }
 
   /** Turns the selected instances into frames. */

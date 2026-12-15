@@ -28,6 +28,7 @@ import { alignNodes, distributeNodes, setPlacement } from './properties.ts'
 import { FileUndo } from '../doc/undo.ts'
 import { moveLayers, toggleFlag } from './layers.ts'
 import { createComponent, createInstance, detachInstance } from '../doc/systems/components.ts'
+import { addAutoLayout } from '../doc/systems/layout.ts'
 import { bindClipboard } from './clipboard-binding.ts'
 import type { Presence } from './presence.ts'
 import { drawPresence } from './presence-overlay.ts'
@@ -324,6 +325,7 @@ export function EditorCanvas({ file, selection, fileId, assets, presence, onCanv
       placeImages: () => pickAndPlace(),
       chooseImage: () => chooseImage(),
       createComponent: () => makeComponent(),
+      addAutoLayout: () => autoLayout(),
       detachInstance: () => detach(),
       insertInstance: (componentId, fileId) => {
         const center = engine.viewport.screenToWorld({ x: engine.viewport.width / 2, y: engine.viewport.height / 2 })
@@ -353,7 +355,12 @@ export function EditorCanvas({ file, selection, fileId, assets, presence, onCanv
         )
         selection.set(ids)
       }
+      const autoLayout = () => {
+        const id = addAutoLayout(file, selection.list)
+        if (id) selection.set([id])
+      }
       const removeComponentShortcuts = [
+        { id: 'layout.auto', keys: 'Shift+A', description: 'Add auto layout', run: autoLayout },
         { id: 'component.create', keys: 'Mod+Alt+K', description: 'Create component', run: makeComponent },
         { id: 'component.detach', keys: 'Mod+Alt+B', description: 'Detach instance', run: detach },
       ].map((sc) => shortcuts.register(sc))

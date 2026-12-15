@@ -523,6 +523,8 @@ export class FileDoc {
         this.touchNode(id, 'index')
         this.touchNode(placement.parentId, '*children')
       }
+      this.treeCache = null
+      this.nodeCache.delete(id)
     })
     this.treeCache = null
     this.nodeCache.delete(id)
@@ -558,6 +560,7 @@ export class FileDoc {
       }
       if (parent !== null) this.touchNode(parent, '*children')
       if (node.type === 'page') this.removeFromPageList(id)
+      this.treeCache = null
     })
     this.treeCache = null
   }
