@@ -16,7 +16,8 @@ per-user undo. ProWiki already relays Yjs updates for pages (`internal/collab`).
 - The tree is derived from `parentId` + `index`, not from nested Y types, so
   concurrent moves cannot duplicate or lose nodes. Cycles created by
   concurrent reparenting are repaired on read by a deterministic rule.
-- The server does not parse the document. It orders updates, writes each to
+- The server does not parse the document on the relay path (ADR 0005
+  lets it read and edit files for MCP and the assistant). It orders updates, writes each to
   `file_updates` before it acknowledges it, replays the log to joiners, and
   asks a client for a merged snapshot when the log grows (as in ProWiki).
 - Undo uses Yjs `UndoManager` limited to the local client's origin.
