@@ -277,8 +277,17 @@ func (s *Service) handleInvite(w http.ResponseWriter, r *http.Request) {
 	var link string
 	expires := s.now().Add(InviteTTL)
 	err = db.WithTx(ctx, s.pool, func(tx pgx.Tx) error {
-		var err error
-		u, err = dbq.New(tx).CreateUserWithRole(ctx, dbq.CreateUserWithRoleParams{Email: addr.Address, Name: name, IsAdmin: body.Admin})
+		q := dbq.New(tx)
+		old, err := q.GetUserByEmail(ctx, addr.Address)
+		switch {
+		case err == nil && old.DisabledAt != nil:
+			// A removed person comes back.
+			u, err = q.EnableInvitedUser(ctx, dbq.EnableInvitedUserParams{ID: old.ID, IsAdmin: body.Admin, Name: strings.TrimSpace(body.Name)})
+		case errors.Is(err, pgx.ErrNoRows):
+			u, err = q.CreateUserWithRole(ctx, dbq.CreateUserWithRoleParams{Email: addr.Address, Name: name, IsAdmin: body.Admin})
+		case err == nil:
+			return errUserExists
+		}
 		if err != nil {
 			return err
 		}
@@ -289,7 +298,7 @@ func (s *Service) handleInvite(w http.ResponseWriter, r *http.Request) {
 			Details: map[string]any{"email": u.Email, "admin": u.IsAdmin}})
 	})
 	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+	if errors.Is(err, errUserExists) || errors.As(err, &pgErr) && pgErr.Code == "23505" {
 		httpx.WriteError(w, r, http.StatusConflict, httpx.CodeConflict, "a user with this email already exists")
 		return
 	}
@@ -299,6 +308,109 @@ func (s *Service) handleInvite(w http.ResponseWriter, r *http.Request) {
 	}
 	httpx.WriteJSON(w, http.StatusCreated, map[string]any{"user": toUser(u), "setupUrl": link, "expiresAt": expires.UTC()})
 }
+
+var errUserExists = errors.New("user exists")
+
+// targetUser reads the user named by the path, for admin actions on
+// people. It writes the error response when there is none.
+func (s *Service) targetUser(w http.ResponseWriter, r *http.Request) (dbq.User, bool) {
+	id, err := uuid.Parse(r.PathValue("userId"))
+	if err != nil {
+		httpx.WriteError(w, r, http.StatusNotFound, httpx.CodeNotFound, "no such user")
+		return dbq.User{}, false
+	}
+	u, err := dbq.New(s.pool).GetUser(r.Context(), id)
+	if errors.Is(err, pgx.ErrNoRows) || err == nil && u.DisabledAt != nil {
+		httpx.WriteError(w, r, http.StatusNotFound, httpx.CodeNotFound, "no such user")
+		return dbq.User{}, false
+	}
+	if err != nil {
+		s.internal(w, r, "get user", err)
+		return dbq.User{}, false
+	}
+	return u, true
+}
+
+// handleResetPassword returns a one-time link where a person sets a new
+// password. The admin passes it on.
+func (s *Service) handleResetPassword(w http.ResponseWriter, r *http.Request) {
+	p, ok := RequireAdmin(w, r)
+	if !ok {
+		return
+	}
+	u, ok := s.targetUser(w, r)
+	if !ok {
+		return
+	}
+	ctx := r.Context()
+	var link string
+	expires := s.now().Add(InviteTTL)
+	err := db.WithTx(ctx, s.pool, func(tx pgx.Tx) error {
+		var err error
+		if link, err = s.passwordLink(ctx, tx, u.ID, "reset", p.User.ID, expires); err != nil {
+			return err
+		}
+		return audit.Record(ctx, tx, r, audit.Entry{Actor: p.User.ID, Action: "user.password_reset", TargetType: "user", TargetID: u.ID.String(),
+			Details: map[string]any{"email": u.Email}})
+	})
+	if err != nil {
+		s.internal(w, r, "reset password", err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusCreated, map[string]any{"user": toUser(u), "setupUrl": link, "expiresAt": expires.UTC()})
+}
+
+// handleDeleteUser disables an account: the person is signed out and can
+// no longer sign in. What they made stays.
+func (s *Service) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
+	p, ok := RequireAdmin(w, r)
+	if !ok {
+		return
+	}
+	u, ok := s.targetUser(w, r)
+	if !ok {
+		return
+	}
+	if u.ID == p.User.ID {
+		httpx.WriteError(w, r, http.StatusBadRequest, httpx.CodeBadRequest, "you cannot remove yourself")
+		return
+	}
+	ctx := r.Context()
+	err := db.WithTx(ctx, s.pool, func(tx pgx.Tx) error {
+		q := dbq.New(tx)
+		if u.IsAdmin {
+			n, err := q.CountAdmins(ctx)
+			if err != nil {
+				return err
+			}
+			if n <= 1 {
+				return errLastAdmin
+			}
+		}
+		if err := q.DisableUser(ctx, u.ID); err != nil {
+			return err
+		}
+		if err := q.DeleteUserSessions(ctx, u.ID); err != nil {
+			return err
+		}
+		if err := q.DeleteUserPasswordTokens(ctx, u.ID); err != nil {
+			return err
+		}
+		return audit.Record(ctx, tx, r, audit.Entry{Actor: p.User.ID, Action: "user.remove", TargetType: "user", TargetID: u.ID.String(),
+			Details: map[string]any{"email": u.Email}})
+	})
+	if errors.Is(err, errLastAdmin) {
+		httpx.WriteError(w, r, http.StatusBadRequest, httpx.CodeBadRequest, "the last admin cannot be removed")
+		return
+	}
+	if err != nil {
+		s.internal(w, r, "remove user", err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+var errLastAdmin = errors.New("last admin")
 
 // passwordLink creates a one-time token for userID and returns the link to
 // the page where it is used. Earlier tokens for the user stop working.

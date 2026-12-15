@@ -180,6 +180,15 @@ func (q *Queries) DeleteUserPasswordTokens(ctx context.Context, userID uuid.UUID
 	return err
 }
 
+const deleteUserSessions = `-- name: DeleteUserSessions :exec
+DELETE FROM sessions WHERE user_id = $1
+`
+
+func (q *Queries) DeleteUserSessions(ctx context.Context, userID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteUserSessions, userID)
+	return err
+}
+
 const deleteUserSessionsExcept = `-- name: DeleteUserSessionsExcept :exec
 DELETE FROM sessions WHERE user_id = $1 AND token_hash <> $2
 `
@@ -192,6 +201,47 @@ type DeleteUserSessionsExceptParams struct {
 func (q *Queries) DeleteUserSessionsExcept(ctx context.Context, arg DeleteUserSessionsExceptParams) error {
 	_, err := q.db.Exec(ctx, deleteUserSessionsExcept, arg.UserID, arg.Keep)
 	return err
+}
+
+const disableUser = `-- name: DisableUser :exec
+UPDATE users SET disabled_at = now(), updated_at = now() WHERE id = $1 AND disabled_at IS NULL
+`
+
+func (q *Queries) DisableUser(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, disableUser, id)
+	return err
+}
+
+const enableInvitedUser = `-- name: EnableInvitedUser :one
+UPDATE users SET disabled_at = NULL, password_hash = NULL, is_admin = $1,
+    name = CASE WHEN $2::text = '' THEN name ELSE $2::text END, updated_at = now()
+WHERE id = $3
+RETURNING id, email, name, avatar_url, created_at, updated_at, disabled_at, is_admin, password_hash
+`
+
+type EnableInvitedUserParams struct {
+	IsAdmin bool      `json:"isAdmin"`
+	Name    string    `json:"name"`
+	ID      uuid.UUID `json:"id"`
+}
+
+// Brings back a removed account for a new invitation. The old password
+// stops working: the person sets a new one with the invitation link.
+func (q *Queries) EnableInvitedUser(ctx context.Context, arg EnableInvitedUserParams) (User, error) {
+	row := q.db.QueryRow(ctx, enableInvitedUser, arg.IsAdmin, arg.Name, arg.ID)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.Name,
+		&i.AvatarUrl,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DisabledAt,
+		&i.IsAdmin,
+		&i.PasswordHash,
+	)
+	return i, err
 }
 
 const getUser = `-- name: GetUser :one

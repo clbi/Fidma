@@ -9,12 +9,12 @@ function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 }
 
-function setup(admin: boolean, fetch: (req: Request) => Promise<Response>) {
+function setup(admin: boolean, fetch: (req: Request) => Promise<Response>, meId = claes.id) {
   const client = createApiClient({ baseUrl: 'http://x/api/v1', fetch: vi.fn(fetch) as typeof globalThis.fetch })
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <ApiContext.Provider value={client}>
-        <People admin={admin} />
+        <People admin={admin} meId={meId} />
       </ApiContext.Provider>
     </QueryClientProvider>,
   )
@@ -52,6 +52,31 @@ describe('People', () => {
     fireEvent.change(await screen.findByLabelText('Email'), { target: { value: 'a@b.se' } })
     fireEvent.click(screen.getByRole('button', { name: 'Invite' }))
     expect(await screen.findByText('a user with this email already exists')).toBeTruthy()
+  })
+
+  test('an admin resets a password and removes someone, but not themselves', async () => {
+    const kim = { id: '00000000-0000-0000-0000-000000000002', email: 'kim@b.se', name: 'Kim', avatarUrl: '' }
+    let users = [claes, kim]
+    const calls: string[] = []
+    setup(true, async (req) => {
+      const path = new URL(req.url).pathname
+      calls.push(`${req.method} ${path}`)
+      if (req.method === 'POST') return json({ user: kim, setupUrl: 'https://fidma.example/set-password#token=r', expiresAt: '2030-01-01T00:00:00Z' }, 201)
+      if (req.method === 'DELETE') {
+        users = [claes]
+        return new Response(null, { status: 204 })
+      }
+      return json(users)
+    })
+    expect(await screen.findByText('kim@b.se')).toBeTruthy()
+    expect(screen.getAllByRole('button', { name: 'Reset password' })).toHaveLength(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Reset password' }))
+    expect(((await screen.findByLabelText('Setup link')) as HTMLInputElement).value).toBe('https://fidma.example/set-password#token=r')
+    expect(calls).toContain(`POST /api/v1/users/${kim.id}/password-reset`)
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, remove' }))
+    await waitFor(() => expect(screen.queryByText('kim@b.se')).toBeNull())
+    expect(calls).toContain(`DELETE /api/v1/users/${kim.id}`)
   })
 
   test('others see the list but no invite form', async () => {
