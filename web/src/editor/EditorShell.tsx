@@ -119,6 +119,7 @@ function Layout({ fileId, openFile }: { fileId: string; openFile: FileOpener }) 
             selection={selection}
             serverFileId={room ? fileId : undefined}
             readOnly={readOnly}
+            images={assets}
           />
         )}
       </div>
