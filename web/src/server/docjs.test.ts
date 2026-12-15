@@ -49,6 +49,33 @@ describe('docjs', () => {
     expect(file.node(inner.id)).toBeNull()
   })
 
+  test('completes partial paints and text styles', () => {
+    const { file, log } = seeded()
+    const page = file.pages()[0]
+    const red = { type: 'solid', color: { r: 1, g: 0, b: 0 } }
+    const out = handle(log, {
+      ops: [
+        { op: 'create', type: 'rectangle', parentId: page.id, fields: { fills: [red], strokes: [red] }, ref: 'r' },
+        { op: 'create', type: 'text', parentId: page.id, fields: { characters: 'Hi', style: { fontSize: 24, lineHeight: 30 } }, ref: 't' },
+      ],
+    })
+    file.applyUpdate(out.update)
+    const rect = file.node(out.created.r) as unknown as { fills: unknown[]; strokes: unknown[] }
+    const solid = { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 }, opacity: 1, visible: true }
+    expect(rect.fills).toEqual([solid])
+    expect(rect.strokes).toEqual([solid])
+    const text = file.node(out.created.t) as unknown as { style: Record<string, unknown> }
+    expect(text.style).toMatchObject({ fontFamily: 'Inter', fontSize: 24, italic: false, lineHeight: { unit: 'px', value: 30 }, textCase: 'original' })
+
+    // An update merges over the node's current style.
+    const upd = handle([file.encode()], { ops: [{ op: 'update', id: out.created.t, fields: { style: { fontWeight: 700 } } }] })
+    file.applyUpdate(upd.update)
+    expect((file.node(out.created.t) as unknown as { style: Record<string, unknown> }).style).toMatchObject({ fontSize: 24, fontWeight: 700 })
+
+    expect(() => handle(log, { ops: [{ op: 'create', type: 'rectangle', parentId: page.id, fields: { fills: [{ type: 'solid' }] } }] })).toThrow(/color/)
+    expect(() => handle(log, { ops: [{ op: 'create', type: 'rectangle', parentId: page.id, fields: { fills: [{ type: 'paint' }] } }] })).toThrow(/type must be/)
+  })
+
   test('refuses unknown fields, wrong types and missing nodes', () => {
     const { file, log } = seeded()
     const page = file.pages()[0]

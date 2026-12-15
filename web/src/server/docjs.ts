@@ -15,6 +15,7 @@ import { installSystems } from '../doc/systems/index.ts'
 import {
   canHaveChildren,
   isNodeType,
+  DEFAULT_TEXT_STYLE,
   NODE_DEFAULTS,
   type FidmaNode,
   type NodeId,
@@ -191,7 +192,7 @@ function apply(file: FileDoc, op: Op, created: Record<string, NodeId>): void {
     case 'create': {
       if (!isNodeType(op.type) || op.type === 'page') throw new Error(`cannot create a node of type ${String(op.type)}`)
       const parentId = resolve(op.parentId, created)
-      const fields = checkFields(op.type, op.fields ?? {})
+      const fields = checkFields(op.type, op.fields ?? {}, null)
       const node = file.addNode(op.type as Exclude<NodeType, 'page'>, { parentId, position: op.position }, fields as never)
       if (op.ref) created[op.ref] = node.id
       return
@@ -205,7 +206,7 @@ function apply(file: FileDoc, op: Op, created: Record<string, NodeId>): void {
       const id = resolve(op.id, created)
       const node = file.node(id)
       if (!node) throw new Error(`no node ${id}`)
-      file.update(id, checkFields(node.type, op.fields ?? {}) as never)
+      file.update(id, checkFields(node.type, op.fields ?? {}, node) as never)
       return
     }
     case 'move':
@@ -222,9 +223,15 @@ function apply(file: FileDoc, op: Op, created: Record<string, NodeId>): void {
   }
 }
 
-/** Keeps only fields the node type has; identity and position fields are refused. */
-function checkFields(type: NodeType, fields: Record<string, unknown>): Record<string, unknown> {
+/**
+ * Keeps only fields the node type has; identity and position fields are
+ * refused. Paints and text styles are completed from their defaults, so a
+ * caller may leave out opacity, visible or alpha (the renderer skips a paint
+ * without them, and a text style needs every key).
+ */
+function checkFields(type: NodeType, fields: Record<string, unknown>, node: FidmaNode | null): Record<string, unknown> {
   const known = NODE_DEFAULTS[type] as Record<string, unknown>
+  const out: Record<string, unknown> = {}
   for (const key of Object.keys(fields)) {
     if (key === 'id' || key === 'type' || key === 'parentId' || key === 'index') {
       throw new Error(`${key} cannot be set; use create or move`)
@@ -235,8 +242,65 @@ function checkFields(type: NodeType, fields: Record<string, unknown>): Record<st
     if (want !== null && got !== null && typeof want !== typeof got) {
       throw new Error(`${type}.${key} must be ${Array.isArray(want) ? 'an array' : typeof want}`)
     }
+    if ((key === 'fills' || key === 'strokes') && Array.isArray(got)) {
+      out[key] = got.map((p, i) => completePaint(p, `${type}.${key}[${i}]`))
+    } else if (key === 'style' && type === 'text' && got !== null) {
+      const base = (node && 'style' in node ? node.style : DEFAULT_TEXT_STYLE) as unknown as Record<string, unknown>
+      out[key] = completeTextStyle(base, got as Record<string, unknown>)
+    } else {
+      out[key] = got
+    }
   }
-  return fields
+  return out
+}
+
+const PAINT_TYPES = new Set([
+  'solid',
+  'linear-gradient',
+  'radial-gradient',
+  'angular-gradient',
+  'diamond-gradient',
+  'image',
+])
+
+/** Fills in opacity, visible and colour alpha; refuses unknown paint types. */
+export function completePaint(paint: unknown, where: string): Record<string, unknown> {
+  if (typeof paint !== 'object' || paint === null) throw new Error(`${where} must be a paint object`)
+  const p = paint as Record<string, unknown>
+  if (!PAINT_TYPES.has(p.type as string)) throw new Error(`${where}.type must be one of ${[...PAINT_TYPES].join(', ')}`)
+  const out: Record<string, unknown> = { ...p, opacity: p.opacity ?? 1, visible: p.visible ?? true }
+  if (p.type === 'solid') {
+    out.color = completeColor(p.color, `${where}.color`)
+  } else if (p.type !== 'image') {
+    if (!Array.isArray(p.stops)) throw new Error(`${where}.stops must be an array`)
+    out.stops = p.stops.map((s: Record<string, unknown>, i: number) => ({
+      ...s,
+      color: completeColor(s?.color, `${where}.stops[${i}].color`),
+    }))
+    out.transform = p.transform ?? [1, 0, 0, 1, 0, 0]
+  } else {
+    if (typeof p.assetHash !== 'string') throw new Error(`${where}.assetHash must be a string`)
+    out.scaleMode = p.scaleMode ?? 'fill'
+  }
+  return out
+}
+
+function completeColor(c: unknown, where: string): Record<string, number> {
+  if (typeof c !== 'object' || c === null) throw new Error(`${where} must be {r, g, b, a} with channels 0 to 1`)
+  const { r, g, b, a } = c as Record<string, unknown>
+  for (const [k, v] of Object.entries({ r, g, b })) {
+    if (typeof v !== 'number') throw new Error(`${where}.${k} must be a number from 0 to 1`)
+  }
+  return { r: r as number, g: g as number, b: b as number, a: typeof a === 'number' ? a : 1 }
+}
+
+/** A partial text style is merged over the node's current style (or the default). */
+function completeTextStyle(base: Record<string, unknown>, style: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...base, ...style }
+  if (typeof out.lineHeight === 'number') out.lineHeight = { unit: 'px', value: out.lineHeight }
+  if (typeof out.letterSpacing === 'number') out.letterSpacing = { unit: 'px', value: out.letterSpacing }
+  if (Array.isArray(style.fills)) out.fills = style.fills.map((p, i) => completePaint(p, `text.style.fills[${i}]`))
+  return out
 }
 
 function read(file: FileDoc, req: Read): unknown {
