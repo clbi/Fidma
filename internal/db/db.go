@@ -87,6 +87,13 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool, schema string, log *slog.L
 	})
 }
 
+// MigrateTo applies the migrations up to and including version.
+func MigrateTo(ctx context.Context, pool *pgxpool.Pool, schema string, version int64, log *slog.Logger) error {
+	return withGoose(ctx, pool, schema, log, func(sqlDB *sql.DB) error {
+		return goose.UpToContext(ctx, sqlDB, "migrations", version)
+	})
+}
+
 // MigrateDownTo rolls the schema back to version with the migrations' down
 // steps. Data in the rolled-back tables is lost.
 func MigrateDownTo(ctx context.Context, pool *pgxpool.Pool, schema string, version int64, log *slog.Logger) error {

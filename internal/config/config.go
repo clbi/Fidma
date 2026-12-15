@@ -55,7 +55,29 @@ type Config struct {
 	// MaxImageBytes and MaxFontBytes limit uploads.
 	MaxImageBytes int64
 	MaxFontBytes  int64
+
+	// Backup configures scheduled encrypted backups; off when Target is
+	// empty.
+	Backup Backup
 }
+
+// Backup configures scheduled encrypted backups (ADR 0004).
+type Backup struct {
+	// Target is where backups go: folder, s3, or empty for no scheduled
+	// backups.
+	Target string
+	// Dir is the folder for the folder target.
+	Dir string
+	// Passphrase encrypts backups. Restore needs it too.
+	Passphrase string
+	// Hour is the hour of the day (UTC) the daily backup starts.
+	Hour int
+	// Keep is how many successful backups are kept.
+	Keep int
+}
+
+// MinPassphrase is the shortest backup passphrase accepted.
+const MinPassphrase = 16
 
 // S3Config configures an S3-compatible bucket (AWS S3, MinIO, R2, Ceph).
 type S3Config struct {
@@ -142,6 +164,9 @@ func load(getenv func(string) string) (Config, error) {
 	}
 
 	if err := loadAssets(&c, getenv); err != nil {
+		return c, err
+	}
+	if err := loadBackup(&c, getenv); err != nil {
 		return c, err
 	}
 
@@ -296,5 +321,39 @@ func loadAssets(c *Config, getenv func(string) string) error {
 		}
 		*l.dst = mb << 20
 	}
+	return nil
+}
+
+// loadBackup reads FIDMA_BACKUP_*.
+func loadBackup(c *Config, getenv func(string) string) error {
+	b := Backup{
+		Target:     strings.ToLower(strings.TrimSpace(getenv("FIDMA_BACKUP_TARGET"))),
+		Dir:        strings.TrimSpace(getenv("FIDMA_BACKUP_DIR")),
+		Passphrase: getenv("FIDMA_BACKUP_PASSPHRASE"),
+	}
+	var err error
+	if b.Hour, err = strconv.Atoi(valueOr(getenv("FIDMA_BACKUP_HOUR"), "2")); err != nil || b.Hour < 0 || b.Hour > 23 {
+		return fmt.Errorf("FIDMA_BACKUP_HOUR must be 0 to 23")
+	}
+	if b.Keep, err = strconv.Atoi(valueOr(getenv("FIDMA_BACKUP_KEEP"), "7")); err != nil || b.Keep < 1 || b.Keep > 1000 {
+		return fmt.Errorf("FIDMA_BACKUP_KEEP must be 1 to 1000")
+	}
+	switch b.Target {
+	case "":
+	case "folder":
+		if b.Dir == "" {
+			return fmt.Errorf("FIDMA_BACKUP_TARGET=folder needs FIDMA_BACKUP_DIR")
+		}
+	case "s3":
+		if c.S3.Bucket == "" {
+			return fmt.Errorf("FIDMA_BACKUP_TARGET=s3 needs FIDMA_S3_BUCKET")
+		}
+	default:
+		return fmt.Errorf("FIDMA_BACKUP_TARGET must be folder or s3")
+	}
+	if b.Target != "" && len(b.Passphrase) < MinPassphrase {
+		return fmt.Errorf("FIDMA_BACKUP_PASSPHRASE must be at least %d characters when FIDMA_BACKUP_TARGET is set", MinPassphrase)
+	}
+	c.Backup = b
 	return nil
 }
