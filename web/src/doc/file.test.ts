@@ -357,11 +357,11 @@ describe('layers', () => {
       commit: (t) => {
         touched.push([...t.keys()])
         const fields = t.get(a.id)
-        if (fields?.has('x')) file.update(b.id, { x: file.node(a.id)!.type === 'page' ? 0 : (file.node(a.id) as { x: number }).x })
+        if (fields?.has('x')) file.update<'rectangle'>(b.id, { x: (file.node(a.id) as { x: number }).x })
       },
     })
     const changes = record(file)
-    file.update(a.id, { x: 42 })
+    file.update<'rectangle'>(a.id, { x: 42 })
     expect(changes).toHaveLength(1)
     expect(file.node(b.id)).toMatchObject({ x: 42 })
     expect(touched).toEqual([[a.id], [b.id]])
