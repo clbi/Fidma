@@ -4,6 +4,7 @@ import type { EditorStore } from './store.ts'
 import type { ListType, NodeId, TextAlign, TextStyle } from '../doc/schema.ts'
 import type { FramePreset } from './tools/frame-presets.ts'
 import type { BooleanOperation } from '../canvas'
+import type { Alignment, PlacementField } from './properties.ts'
 
 export interface CanvasActions {
   addFramePreset: (preset: FramePreset) => void
@@ -14,6 +15,9 @@ export interface CanvasActions {
   textAlign: (id: NodeId, align: TextAlign) => void
   /** The text node being edited and its selected range. */
   textEditing: () => { id: NodeId; start: number; end: number } | null
+  align: (align: Alignment) => void
+  distribute: (axis: 'horizontal' | 'vertical') => void
+  setPlacement: (key: PlacementField, value: number, opts: { keepRatio?: boolean }) => void
 }
 
 /** Commands the open canvas offers to panels. They do nothing while no canvas is mounted. */
@@ -60,6 +64,21 @@ export class EditorActions {
 
   textEditing(): { id: NodeId; start: number; end: number } | null {
     return this.canvas?.textEditing() ?? null
+  }
+
+  /** Aligns the selection (one layer: to its parent frame). */
+  align(align: Alignment): void {
+    this.canvas?.align(align)
+  }
+
+  /** Spaces three or more selected layers evenly. */
+  distribute(axis: 'horizontal' | 'vertical'): void {
+    this.canvas?.distribute(axis)
+  }
+
+  /** Sets X, Y, width, height or rotation of the selection. */
+  setPlacement(key: PlacementField, value: number, opts: { keepRatio?: boolean } = {}): void {
+    this.canvas?.setPlacement(key, value, opts)
   }
 }
 

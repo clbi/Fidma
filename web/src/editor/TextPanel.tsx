@@ -1,8 +1,8 @@
-import { useState } from 'react'
 import type { ListType, TextAlign, TextNode, TextStyle } from '../doc/schema.ts'
 import { useEditor } from './hooks.ts'
 import { useEditorState } from './store.ts'
 import { listTypeAt, styleAt } from './text-edit.ts'
+import { field, NumberField } from './fields.tsx'
 
 const FONT_FAMILIES = ['Inter', 'Roboto', 'Arial', 'Helvetica', 'Georgia', 'Times New Roman', 'Courier New', 'system-ui']
 
@@ -30,39 +30,6 @@ const LISTS: Array<[ListType, string]> = [
   ['bullet', 'Bullets'],
   ['number', 'Numbers'],
 ]
-
-const field = 'w-full rounded border border-slate-200 px-2 py-1 text-xs text-slate-800 focus:border-sky-500 focus:outline-none'
-
-/** A number input that commits on Enter or blur. */
-function NumberField({ label, value, onCommit, placeholder }: { label: string; value: number | null; onCommit: (v: number | null) => void; placeholder?: string }) {
-  const [draft, setDraft] = useState<string | null>(null)
-  const shown = draft ?? (value === null ? '' : String(Math.round(value * 100) / 100))
-  const commit = () => {
-    if (draft === null) return
-    const trimmed = draft.trim()
-    const n = Number(trimmed)
-    if (trimmed === '') onCommit(null)
-    else if (Number.isFinite(n)) onCommit(n)
-    setDraft(null)
-  }
-  return (
-    <label className="flex flex-col gap-1 text-[11px] text-slate-500">
-      {label}
-      <input
-        className={field}
-        inputMode="decimal"
-        value={shown}
-        placeholder={placeholder}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={commit}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') commit()
-          if (e.key === 'Escape') setDraft(null)
-        }}
-      />
-    </label>
-  )
-}
 
 /** Typography of a text node: applies to the selected range while editing, else to the whole text. */
 export function TextPanel({ node }: { node: TextNode }) {

@@ -22,6 +22,8 @@ import { PRESET_GAP } from './tools/frame-presets.ts'
 import { isMac } from './shortcuts.ts'
 import { cursorFor } from './cursors.ts'
 import { moveNodes, topLevel } from './transform.ts'
+import { alignNodes, distributeNodes, setPlacement } from './properties.ts'
+import { FileUndo } from '../doc/undo.ts'
 
 /** Longest gap between the presses of a double click. */
 const DOUBLE_CLICK_MS = 400
@@ -119,6 +121,11 @@ export function EditorCanvas({ file, selection }: EditorCanvasProps) {
         editText: (id, at) => textEditor?.start(id, at),
         editVector: (id) => vectorEditor?.start(id),
       }
+      // Undo and redo of this person's edits (D-05); a pointer gesture is one step.
+      const undo = new FileUndo<NodeId[]>(file, {
+        getSelection: () => [...selection.list],
+        setSelection: (ids) => selection.set(ids.filter((id) => file.node(id))),
+      })
       vectorEditor = new VectorEditor({ ...ctx, onChange: () => engine.invalidate() })
       const vectors = vectorEditor
       const renderer = engine.renderer
@@ -180,6 +187,30 @@ export function EditorCanvas({ file, selection }: EditorCanvasProps) {
           },
         },
         {
+          id: 'edit.undo',
+          keys: 'Mod+Z',
+          description: 'Undo',
+          run: () => {
+            undo.undo()
+          },
+        },
+        {
+          id: 'edit.redo',
+          keys: 'Mod+Shift+Z',
+          description: 'Redo',
+          run: () => {
+            undo.redo()
+          },
+        },
+        {
+          id: 'edit.redo-alt',
+          keys: 'Mod+Y',
+          description: 'Redo',
+          run: () => {
+            undo.redo()
+          },
+        },
+        {
           id: 'selection.flatten',
           keys: 'Mod+E',
           description: 'Flatten the selection into vectors',
@@ -218,6 +249,9 @@ export function EditorCanvas({ file, selection }: EditorCanvasProps) {
         const range = texts?.range
         return id && range ? { id, ...range } : null
       },
+      align: (a) => writePatches(file, alignNodes(scene, selection.list, a)),
+      distribute: (axis) => writePatches(file, distributeNodes(scene, selection.list, axis)),
+      setPlacement: (key, value, opts) => writePatches(file, setPlacement(scene, selection.list, key, value, opts)),
       })
 
       const updateCursor = () => {
@@ -252,6 +286,7 @@ export function EditorCanvas({ file, selection }: EditorCanvasProps) {
       let captured: number | null = null
       const onDown = (e: PointerEvent) => {
         if (e.button !== 0) return
+        undo.begin()
         countClicks(e)
         host.setPointerCapture?.(e.pointerId)
         captured = e.pointerId
@@ -296,6 +331,8 @@ export function EditorCanvas({ file, selection }: EditorCanvasProps) {
         updateCursor()
       }
       const onUp = (e: PointerEvent) => {
+        // After the tool's last write below.
+        queueMicrotask(() => undo.end(true))
         if (captured === e.pointerId) {
           host.releasePointerCapture?.(e.pointerId)
           captured = null
@@ -320,6 +357,7 @@ export function EditorCanvas({ file, selection }: EditorCanvasProps) {
         updateCursor()
       }
       const onCancel = () => {
+        queueMicrotask(() => undo.end(true))
         handDrag = null
         textDrag = false
         if (vectorDrag) vectors.pointerUp()
@@ -357,6 +395,7 @@ export function EditorCanvas({ file, selection }: EditorCanvasProps) {
 
       return () => {
         removeShortcuts.forEach((remove) => remove())
+        undo.destroy()
         detachActions()
         texts?.dispose()
         host.removeEventListener('pointerdown', onDown)

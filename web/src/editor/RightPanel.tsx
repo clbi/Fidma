@@ -3,9 +3,8 @@ import { useEditorState, type RightTab } from './store.ts'
 import { FRAME_PRESETS } from './tools/frame-presets.ts'
 import type { FileDoc } from '../doc/file.ts'
 import type { Selection } from './selection.ts'
-import { TextPanel } from './TextPanel.tsx'
-import { PathPanel } from './PathPanel.tsx'
-import { useNode, useSelection } from './use-doc.ts'
+import { DesignPanel } from './DesignPanel.tsx'
+import { useSelection } from './use-doc.ts'
 
 const tabs: { id: RightTab; label: string }[] = [
   { id: 'design', label: 'Design' },
@@ -13,11 +12,10 @@ const tabs: { id: RightTab; label: string }[] = [
   { id: 'inspect', label: 'Inspect' },
 ]
 
-// Design, prototype and inspect tabs (E-09 fills in the design tab).
+// Design, prototype and inspect tabs. The design tab shows the selection's properties (E-09).
 export function RightPanel({ file, selection }: { file: FileDoc | null; selection: Selection }) {
   const { store, actions } = useEditor()
   const selected = useSelection(selection)
-  const node = useNode(file, selected.length === 1 ? selected[0] : null)
   const tab = useEditorState(store, (s) => s.rightTab)
   const tool = useEditorState(store, (s) => s.tool)
   if (tool === 'frame') {
@@ -65,10 +63,8 @@ export function RightPanel({ file, selection }: { file: FileDoc | null; selectio
         ))}
       </div>
       <div role="tabpanel" className="flex-1 overflow-auto text-slate-400">
-        {tab === 'design' && node?.type === 'text' ? (
-          <TextPanel node={node} />
-        ) : tab === 'design' && selected.length > 0 ? (
-          <PathPanel count={selected.length} />
+        {tab === 'design' && file && selected.length > 0 ? (
+          <DesignPanel file={file} ids={selected} />
         ) : (
           <p className="p-3">Select a layer to see its properties</p>
         )}
