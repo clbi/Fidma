@@ -62,6 +62,31 @@ type Config struct {
 
 	// SMTP sends notification email (K-03); off when Host is empty.
 	SMTP SMTP
+
+	// AI configures the MCP server and the in-app assistant (O-06, ADR 0005).
+	AI AI
+}
+
+// AI configures the MCP server and the in-app assistant.
+type AI struct {
+	// MCP serves the MCP server at /mcp (default on).
+	MCP bool
+	// MCPWrite lets MCP clients change files (default on).
+	MCPWrite bool
+	// MCPClients are extra URI patterns of MCP client apps allowed to ask
+	// users for access: redirect URIs and client ID metadata document URLs.
+	// A port of * matches any port, a path segment of * any one segment.
+	MCPClients []string
+	// Provider is the assistant's model provider: anthropic or openai
+	// (any OpenAI-compatible server). Empty turns the assistant off.
+	Provider string
+	// Model is the model id, for example claude-sonnet-5-5.
+	Model string
+	// APIKey authenticates with the provider.
+	APIKey string
+	// BaseURL overrides the provider's API address (gateways, Azure OpenAI,
+	// local servers).
+	BaseURL string
 }
 
 // SMTP configures outgoing email.
@@ -185,6 +210,9 @@ func load(getenv func(string) string) (Config, error) {
 		return c, err
 	}
 	if err := loadSMTP(&c, getenv); err != nil {
+		return c, err
+	}
+	if err := loadAI(&c, getenv); err != nil {
 		return c, err
 	}
 
@@ -398,5 +426,41 @@ func loadBackup(c *Config, getenv func(string) string) error {
 		return fmt.Errorf("FIDMA_BACKUP_PASSPHRASE must be at least %d characters when FIDMA_BACKUP_TARGET is set", MinPassphrase)
 	}
 	c.Backup = b
+	return nil
+}
+
+// loadAI reads FIDMA_MCP_* and FIDMA_AI_*.
+func loadAI(c *Config, getenv func(string) string) error {
+	a := AI{
+		Provider: strings.ToLower(strings.TrimSpace(getenv("FIDMA_AI_PROVIDER"))),
+		Model:    strings.TrimSpace(getenv("FIDMA_AI_MODEL")),
+		APIKey:   strings.TrimSpace(getenv("FIDMA_AI_API_KEY")),
+		BaseURL:  strings.TrimRight(strings.TrimSpace(getenv("FIDMA_AI_BASE_URL")), "/"),
+	}
+	var err error
+	if a.MCP, err = parseBool(getenv("FIDMA_MCP_ENABLED"), true); err != nil {
+		return fmt.Errorf("FIDMA_MCP_ENABLED: %w", err)
+	}
+	if a.MCPWrite, err = parseBool(getenv("FIDMA_MCP_WRITE"), true); err != nil {
+		return fmt.Errorf("FIDMA_MCP_WRITE: %w", err)
+	}
+	for _, p := range strings.Split(getenv("FIDMA_MCP_CLIENTS"), ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			a.MCPClients = append(a.MCPClients, p)
+		}
+	}
+	switch a.Provider {
+	case "":
+	case "anthropic", "openai":
+		if a.Model == "" {
+			return fmt.Errorf("FIDMA_AI_PROVIDER needs FIDMA_AI_MODEL")
+		}
+		if a.APIKey == "" && a.BaseURL == "" {
+			return fmt.Errorf("FIDMA_AI_PROVIDER needs FIDMA_AI_API_KEY")
+		}
+	default:
+		return fmt.Errorf("FIDMA_AI_PROVIDER must be anthropic or openai")
+	}
+	c.AI = a
 	return nil
 }

@@ -1,3 +1,4 @@
+import { ConnectedApps } from '../ai/ConnectedApps.tsx'
 import { Link, useRouter } from '@tanstack/react-router'
 import { useState, type ReactNode } from 'react'
 import {
@@ -18,7 +19,7 @@ import {
 import { SignIn } from './SignIn.tsx'
 import { NotificationBell } from '../notifications/NotificationBell.tsx'
 
-export type BrowserView = { kind: 'recent' } | { kind: 'project'; projectId: string } | { kind: 'trash' }
+export type BrowserView = { kind: 'recent' } | { kind: 'project'; projectId: string } | { kind: 'trash' } | { kind: 'apps' }
 
 /** The file browser (E-02): recent files, teams and their projects, and the trash. */
 export function FileBrowser({ view = { kind: 'recent' } }: { view?: BrowserView }) {
@@ -32,6 +33,7 @@ export function FileBrowser({ view = { kind: 'recent' } }: { view?: BrowserView 
         {view.kind === 'recent' && <RecentView />}
         {view.kind === 'project' && <ProjectView key={view.projectId} projectId={view.projectId} />}
         {view.kind === 'trash' && <TrashView />}
+        {view.kind === 'apps' && <ConnectedApps />}
       </main>
     </div>
   )
@@ -79,6 +81,9 @@ function Sidebar({ view, name }: { view: BrowserView; name: string }) {
       )}
       {teams.data?.map((team) => <TeamNav key={team.id} team={team} view={view} />)}
       <div className="flex-1" />
+      <Link to="/apps" className={navItem(view.kind === 'apps')}>
+        Connected apps
+      </Link>
       <Link to="/trash" className={navItem(view.kind === 'trash')}>
         Trash
       </Link>

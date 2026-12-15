@@ -19,6 +19,7 @@ import (
 	"github.com/clbi/fidma/internal/config"
 	"github.com/clbi/fidma/internal/libraries"
 	"github.com/clbi/fidma/internal/notify"
+	"github.com/clbi/fidma/internal/oauth"
 	"github.com/clbi/fidma/internal/versions"
 	"github.com/clbi/fidma/internal/workspace"
 )
@@ -77,6 +78,7 @@ func fullServer() *Server {
 	comments.New(nil, nil).Register(s)
 	notify.New(nil, nil, "").Register(s)
 	libraries.New(nil, nil).Register(s)
+	oauth.New(nil, slog.New(slog.DiscardHandler), "", false).Register(s)
 	return s
 }
 

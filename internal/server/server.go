@@ -84,6 +84,13 @@ func (s *Server) Handle(pattern string, h http.Handler) {
 	s.mux.Handle(pattern, s.deps.Authenticate(h))
 }
 
+// HandlePublic registers a route that does not use the session cookie at
+// all, such as the OAuth token endpoint and the MCP server, which
+// authenticate with bearer tokens.
+func (s *Server) HandlePublic(pattern string, h http.Handler) {
+	s.mux.Handle(pattern, h)
+}
+
 // serveAPI dispatches /api/ requests and turns the mux's plain-text 404 and
 // 405 answers into the API's JSON error body.
 func (s *Server) serveAPI(w http.ResponseWriter, r *http.Request) {

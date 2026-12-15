@@ -1311,7 +1311,6 @@ paths:
         `/oauth/register`, `/oauth/revoke` and the `/.well-known` metadata)
         and the MCP server at `/mcp` are outside `/api/v1`.
       x-fidma-ticket: O-06
-      x-fidma-planned: true
       responses:
         "200":
           description: The client and what it asks for
@@ -1325,7 +1324,6 @@ paths:
       operationId: decideOAuthAuthorization
       summary: Allow or deny an OAuth authorization request
       x-fidma-ticket: O-06
-      x-fidma-planned: true
       requestBody:
         required: true
         content:
@@ -1349,7 +1347,6 @@ paths:
       operationId: listOAuthGrants
       summary: Apps the caller connected to the MCP server, newest first
       x-fidma-ticket: O-06
-      x-fidma-planned: true
       responses:
         "200":
           description: OK
@@ -1369,7 +1366,6 @@ paths:
       operationId: revokeOAuthGrant
       summary: Disconnect an app and revoke its tokens
       x-fidma-ticket: O-06
-      x-fidma-planned: true
       parameters:
         - name: grantId
           in: path
@@ -2067,7 +2063,9 @@ components:
         clientName: { type: string }
         redirectUri: { type: string }
         scope: { type: string, description: "mcp:read, optionally with mcp:write" }
-        write: { type: boolean, description: Whether the client asks to change files }
+        write: { type: boolean, description: Whether the client asks to change files and may }
+        clientHost: { type: string, description: The domain that vouches for a client that identifies with a metadata document }
+        redirectHost: { type: string, description: Where the browser goes back to, as the user should check it }
         error: { type: string, description: An OAuth error to send the user back with }
         redirect: { type: string, description: Where to send the user back when error is set }
     OAuthDecision:

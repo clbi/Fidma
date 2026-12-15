@@ -88,6 +88,14 @@ Email notifications (mentions, replies, shares) need an SMTP server:
 if the server wants them, `FIDMA_SMTP_USERNAME` and `FIDMA_SMTP_PASSWORD`.
 Without `FIDMA_SMTP_HOST` notifications are shown in the app only.
 
+AI assistants such as Claude, ChatGPT, VS Code and Cursor can read and
+change files through the MCP server at `<FIDMA_BASE_URL>/mcp`: add it as a
+connector and approve it in Fidma (OAuth). People see their connected apps
+under Connected apps. `FIDMA_MCP_ENABLED=false` turns it off,
+`FIDMA_MCP_WRITE=false` makes it read-only, and `FIDMA_MCP_CLIENTS` adds
+other client apps (comma-separated redirect URI patterns, `*` for a port or
+a path segment). See ADR 0005.
+
 `/healthz` answers while the process runs; `/readyz` also checks the
 database and fails while the server shuts down.
 

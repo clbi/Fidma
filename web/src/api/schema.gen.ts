@@ -1541,8 +1541,12 @@ export interface components {
             redirectUri: string;
             /** @description mcp:read, optionally with mcp:write */
             scope: string;
-            /** @description Whether the client asks to change files */
+            /** @description Whether the client asks to change files and may */
             write: boolean;
+            /** @description The domain that vouches for a client that identifies with a metadata document */
+            clientHost?: string;
+            /** @description Where the browser goes back to */
+            redirectHost?: string;
             /** @description An OAuth error to send the user back with */
             error?: string;
             /** @description Where to send the user back when error is set */

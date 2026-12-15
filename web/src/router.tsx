@@ -5,6 +5,8 @@ import {
   Outlet,
   type RouterHistory,
 } from '@tanstack/react-router'
+import { OAuthConsent } from './ai/OAuthConsent.tsx'
+import { authorizeParams } from './ai/oauth.ts'
 import { EditorShell } from './editor/EditorShell.tsx'
 import { FileBrowser } from './files/FileBrowser.tsx'
 import { SetPassword } from './files/SetPassword.tsx'
@@ -38,6 +40,20 @@ const trashRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/trash',
   component: () => <FileBrowser view={{ kind: 'trash' }} />,
+})
+
+const appsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/apps',
+  component: () => <FileBrowser view={{ kind: 'apps' }} />,
+})
+
+// The consent page of the OAuth flow for MCP clients (O-06). The raw query
+// string is read as is: TanStack's search parsing would reinterpret values.
+const oauthRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/oauth/authorize',
+  component: () => <OAuthConsent params={authorizeParams(window.location.search)} />,
 })
 
 const editorRoute = createRoute({
@@ -78,7 +94,7 @@ const shareRoute = createRoute({
   },
 })
 
-const routeTree = rootRoute.addChildren([filesRoute, projectRoute, trashRoute, setPasswordRoute, editorRoute, presentRoute, shareRoute])
+const routeTree = rootRoute.addChildren([filesRoute, projectRoute, trashRoute, appsRoute, oauthRoute, setPasswordRoute, editorRoute, presentRoute, shareRoute])
 
 export function createAppRouter(history?: RouterHistory) {
   return createRouter({ routeTree, history })
