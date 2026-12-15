@@ -22,17 +22,49 @@ import { SignIn } from './SignIn.tsx'
 import { RunningVersion } from './RunningVersion.tsx'
 import { NotificationBell } from '../notifications/NotificationBell.tsx'
 import { ShareDialog } from '../sharing/ShareDialog.tsx'
+import { useNarrow } from '../ui/media.ts'
 
 export type BrowserView = { kind: 'recent' } | { kind: 'project'; projectId: string } | { kind: 'trash' } | { kind: 'apps' } | { kind: 'people' } | { kind: 'settings' }
 
 /** The file browser (E-02): recent files, teams and their projects, and the trash. */
 export function FileBrowser({ view = { kind: 'recent' } }: { view?: BrowserView }) {
   const me = useMe()
+  const narrow = useNarrow()
+  const [navOpen, setNavOpen] = useState(false)
+  const router = useRouter()
   if (me.isPending) return <p className="p-6 text-sm text-slate-500">Loading…</p>
   if (me.data === null) return <SignIn />
+  const sidebar = <Sidebar view={view} name={me.data?.name ?? ''} admin={me.data?.admin ?? false} bell={!narrow} />
   return (
-    <div className="flex min-h-screen bg-slate-50 text-slate-800">
-      <Sidebar view={view} name={me.data?.name ?? ''} admin={me.data?.admin ?? false} />
+    <div className="flex min-h-dvh flex-col bg-slate-50 text-slate-800 md:flex-row">
+      {narrow ? (
+        <>
+          <div className="sticky top-0 z-20 flex h-12 shrink-0 items-center gap-2 border-b border-slate-200 bg-white px-2">
+            <button
+              type="button"
+              aria-label="Menu"
+              aria-expanded={navOpen}
+              className="flex h-10 w-10 items-center justify-center rounded text-xl text-slate-700 hover:bg-slate-100"
+              onClick={() => setNavOpen(true)}
+            >
+              ☰
+            </button>
+            <span className="flex-1 text-lg font-semibold">Fidma</span>
+            <NotificationBell navigate={(link) => router.history.push(link)} />
+          </div>
+          {navOpen && (
+            <div className="fixed inset-0 z-40 flex">
+              {/* A tap on a link or beside the menu closes it. */}
+              <div className="flex h-full max-w-[85vw] overflow-y-auto shadow-xl" onClick={(e) => (e.target as HTMLElement).closest('a') && setNavOpen(false)}>
+                {sidebar}
+              </div>
+              <button type="button" aria-label="Close menu" className="flex-1 bg-slate-900/40" onClick={() => setNavOpen(false)} />
+            </div>
+          )}
+        </>
+      ) : (
+        sidebar
+      )}
       <main className="min-w-0 flex-1">
         {view.kind === 'recent' && <RecentView />}
         {view.kind === 'project' && <ProjectView key={view.projectId} projectId={view.projectId} />}
@@ -46,19 +78,19 @@ export function FileBrowser({ view = { kind: 'recent' } }: { view?: BrowserView 
 }
 
 const navItem = (active: boolean) =>
-  `block truncate rounded px-2 py-1 text-sm ${active ? 'bg-sky-100 text-slate-900' : 'text-slate-700 hover:bg-slate-100'}`
+  `block truncate rounded px-2 py-2 text-sm md:py-1 ${active ? 'bg-sky-100 text-slate-900' : 'text-slate-700 hover:bg-slate-100'}`
 
-function Sidebar({ view, name, admin }: { view: BrowserView; name: string; admin: boolean }) {
+function Sidebar({ view, name, admin, bell }: { view: BrowserView; name: string; admin: boolean; bell: boolean }) {
   const teams = useTeams()
   const { createTeam, logout } = useFileActions()
   const router = useRouter()
   const [adding, setAdding] = useState(false)
   return (
-    <nav aria-label="Browse" className="flex w-60 shrink-0 flex-col gap-1 border-r border-slate-200 bg-white p-3">
+    <nav aria-label="Browse" className="flex min-h-full w-60 shrink-0 flex-col gap-1 border-r border-slate-200 bg-white p-3 md:min-h-0">
       <div className="mb-2 flex items-center justify-between">
         <span className="text-lg font-semibold">Fidma</span>
         <span className="flex items-center gap-1">
-          <NotificationBell align="left" navigate={(link) => router.history.push(link)} />
+          {bell && <NotificationBell align="left" navigate={(link) => router.history.push(link)} />}
           <button type="button" className="text-xs text-slate-500 hover:text-slate-800" onClick={() => logout.mutate()} title={`Signed in as ${name}`}>
             Sign out
           </button>
@@ -156,8 +188,8 @@ function TeamNav({ team, view }: { team: Team; view: BrowserView }) {
 
 function Header({ title, children }: { title: string; children?: ReactNode }) {
   return (
-    <header className="flex items-center gap-3 border-b border-slate-200 bg-white px-6 py-3">
-      <h1 className="min-w-0 flex-1 truncate text-lg font-semibold">{title}</h1>
+    <header className="flex flex-wrap items-center gap-2 border-b border-slate-200 bg-white px-4 py-3 md:gap-3 md:px-6">
+      <h1 className="min-w-0 flex-1 basis-40 truncate text-lg font-semibold">{title}</h1>
       {children}
     </header>
   )
@@ -209,7 +241,7 @@ function ProjectView({ projectId }: { projectId: string }) {
       </Header>
       {sharing && p && <ShareDialog target={{ kind: 'projects', id: p.id, name: p.name, role: p.role }} onClose={() => setSharing(false)} />}
       {renaming && p && (
-        <div className="px-6 pt-3">
+        <div className="px-4 pt-3 md:px-6">
           <NameInput
             label="Project name"
             initial={p.name}
@@ -220,7 +252,7 @@ function ProjectView({ projectId }: { projectId: string }) {
           />
         </div>
       )}
-      {p?.trashedAt && <p className="px-6 pt-3 text-sm text-amber-700">This project is in the trash.</p>}
+      {p?.trashedAt && <p className="px-4 pt-3 text-sm text-amber-700 md:px-6">This project is in the trash.</p>}
       <FileGrid files={files.data} error={files.error ?? project.error} empty="No files in this project yet." />
     </>
   )
@@ -252,11 +284,11 @@ function TrashView() {
       {rows.length === 0 && !trash.isPending ? (
         <p className="p-6 text-sm text-slate-500">The trash is empty.</p>
       ) : (
-        <ul aria-label="Trash" className="divide-y divide-slate-200 p-6">
+        <ul aria-label="Trash" className="divide-y divide-slate-200 p-4 md:p-6">
           {rows.map((r) => (
-            <li key={r.id} className="flex items-center gap-3 py-2 text-sm">
+            <li key={r.id} className="flex flex-wrap items-center gap-2 py-2 text-sm md:gap-3">
               <span className="w-14 text-xs text-slate-500">{r.kind}</span>
-              <span className="min-w-0 flex-1 truncate">{r.name}</span>
+              <span className="min-w-0 flex-1 basis-32 truncate">{r.name}</span>
               <button type="button" className={smallButton} onClick={r.restore}>
                 Restore
               </button>
@@ -278,7 +310,7 @@ function FileGrid({ files, error, empty }: { files: FileInfo[] | undefined; erro
   if (!files) return <p className="p-6 text-sm text-slate-500">Loading…</p>
   if (files.length === 0) return <p className="p-6 text-sm text-slate-500">{empty}</p>
   return (
-    <ul aria-label="Files" className="grid grid-cols-[repeat(auto-fill,minmax(13rem,1fr))] gap-4 p-6">
+    <ul aria-label="Files" className="grid grid-cols-2 gap-3 p-4 sm:grid-cols-[repeat(auto-fill,minmax(13rem,1fr))] sm:gap-4 sm:p-6">
       {files.map((f) => (
         <FileCard key={f.id} file={f} />
       ))}
@@ -321,7 +353,7 @@ function FileCard({ file }: { file: FileInfo }) {
           type="button"
           aria-label={`Actions for ${file.name}`}
           aria-expanded={menu}
-          className="absolute right-2 top-2 rounded bg-white/90 px-1.5 text-sm text-slate-600 shadow-sm hover:bg-white"
+          className="absolute right-2 top-2 rounded bg-white/90 px-2 py-0.5 text-base text-slate-600 shadow-sm hover:bg-white md:px-1.5 md:py-0 md:text-sm"
           onClick={() => setMenu(!menu)}
         >
           ⋯
@@ -342,7 +374,7 @@ function FileCard({ file }: { file: FileInfo }) {
               key={label}
               type="button"
               role="menuitem"
-              className="block w-full px-3 py-1 text-left hover:bg-slate-100"
+              className="block w-full px-3 py-2 text-left hover:bg-slate-100 md:py-1"
               onClick={() => {
                 setMenu(false)
                 run()

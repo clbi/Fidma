@@ -44,7 +44,7 @@ export function CanvasHost({ mount, onResize }: CanvasHostProps) {
     <div
       ref={ref}
       data-testid="canvas-host"
-      className="relative min-w-0 flex-1 overflow-hidden bg-slate-100 [background-image:radial-gradient(#cbd5e1_1px,transparent_1px)] [background-size:16px_16px]"
+      className="relative min-w-0 flex-1 touch-none overflow-hidden bg-slate-100 [background-image:radial-gradient(#cbd5e1_1px,transparent_1px)] [background-size:16px_16px]"
     />
   )
 }

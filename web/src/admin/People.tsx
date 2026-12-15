@@ -14,7 +14,7 @@ export function People({ admin, meId }: { admin: boolean; meId?: string }) {
   const client = useApi()
   const users = useQuery({ queryKey: key, queryFn: async () => throwIfError(await client.GET('/users', {})) })
   return (
-    <section aria-label="People" className="max-w-3xl p-6">
+    <section aria-label="People" className="max-w-3xl p-4 md:p-6">
       <h1 className="mb-4 text-xl font-semibold">People</h1>
       {admin ? <InviteForm /> : <p className="mb-4 text-sm text-slate-500">Ask an admin to invite more people.</p>}
       {users.isPending && <p className="text-sm text-slate-500">Loading…</p>}
@@ -46,8 +46,8 @@ function PersonRow({ user, manage }: { user: Schemas['User']; manage: boolean })
   const error = reset.error ?? remove.error
   return (
     <li className="px-4 py-3 text-sm">
-      <div className="flex items-center gap-3">
-        <span className="min-w-0 flex-1 truncate">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span className="min-w-0 flex-1 basis-48 truncate">
           <span className="font-medium">{user.name}</span>
           <span className="ml-2 text-slate-500">{user.email}</span>
         </span>
@@ -126,13 +126,13 @@ function InviteForm() {
     <div className="mb-6 rounded border border-slate-200 bg-white p-4">
       <h2 className="mb-3 text-sm font-semibold">Invite someone</h2>
       <form onSubmit={submit} className="flex flex-wrap items-end gap-3 text-sm">
-        <label className="flex flex-col gap-1">
+        <label className="flex w-full flex-col gap-1 sm:w-auto">
           Email
-          <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} className="w-64 rounded border border-slate-300 px-2 py-1" />
+          <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} className="w-full rounded border sm:w-64 border-slate-300 px-2 py-1" />
         </label>
-        <label className="flex flex-col gap-1">
+        <label className="flex w-full flex-col gap-1 sm:w-auto">
           Name
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Optional" className="w-48 rounded border border-slate-300 px-2 py-1" />
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Optional" className="w-full rounded border sm:w-48 border-slate-300 px-2 py-1" />
         </label>
         <label className="flex items-center gap-1 py-1">
           <input type="checkbox" checked={admin} onChange={(e) => setAdmin(e.target.checked)} />

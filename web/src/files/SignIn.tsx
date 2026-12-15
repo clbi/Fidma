@@ -9,8 +9,8 @@ export function SignIn() {
   const [password, setPassword] = useState('')
   const local = config.data?.localAccounts ?? true
   return (
-    <main className="flex min-h-screen items-center justify-center bg-slate-50 text-slate-800">
-      <div className="w-80 rounded-lg border border-slate-200 bg-white p-6 shadow-sm">
+    <main className="flex min-h-dvh items-center justify-center bg-slate-50 p-4 text-slate-800">
+      <div className="w-full max-w-80 rounded-lg border border-slate-200 bg-white p-6 shadow-sm">
         <h1 className="text-lg font-semibold">Sign in to Fidma</h1>
         {local && (
           <form
@@ -28,7 +28,7 @@ export function SignIn() {
                 autoComplete="username"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                className="rounded border border-slate-300 px-2 py-1.5 text-sm focus:border-sky-500 focus:outline-none"
+                className="rounded border border-slate-300 px-2 py-1.5 text-base focus:border-sky-500 md:text-sm focus:outline-none"
               />
             </label>
             <label className="flex flex-col gap-1 text-xs text-slate-600">
@@ -39,7 +39,7 @@ export function SignIn() {
                 autoComplete="current-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="rounded border border-slate-300 px-2 py-1.5 text-sm focus:border-sky-500 focus:outline-none"
+                className="rounded border border-slate-300 px-2 py-1.5 text-base focus:border-sky-500 md:text-sm focus:outline-none"
               />
             </label>
             {login.error && (

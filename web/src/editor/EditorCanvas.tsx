@@ -38,6 +38,8 @@ import { drawMeasurements } from '../output/inspect/measure.ts'
 
 /** Longest gap between the presses of a double click. */
 const DOUBLE_CLICK_MS = 400
+/** How far a finger may move and still count as a tap, in CSS pixels. */
+const TAP_SLOP = 10
 
 export interface EditorCanvasProps {
   file: FileDoc
@@ -462,6 +464,7 @@ export function EditorCanvas({ file, selection, fileId, assets, presence, onCanv
       }
 
       let handDrag: { x: number; y: number } | null = null
+      let touchTap: { x: number; y: number } | null = null
       let textDrag = false
       let vectorDrag = false
       let captured: number | null = null
@@ -487,6 +490,12 @@ export function EditorCanvas({ file, selection, fileId, assets, presence, onCanv
           }
         }
         // Comments are not part of the document, so they work in view-only files too.
+        // A finger drags the view and places a comment when it lifts without moving.
+        if (store.get().tool === 'comment' && e.pointerType === 'touch') {
+          handDrag = { x: e.clientX, y: e.clientY }
+          touchTap = { x: e.clientX, y: e.clientY }
+          return
+        }
         if (store.get().tool === 'comment') {
           const world = pointer(e).world
           const hit = index.hitTestPoint(world, engine.pageId, { tolerance: 2 / engine.viewport.zoom })
@@ -538,6 +547,13 @@ export function EditorCanvas({ file, selection, fileId, assets, presence, onCanv
         }
         if (handDrag) {
           handDrag = null
+          const tap = touchTap
+          touchTap = null
+          if (tap && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < TAP_SLOP) {
+            const world = pointer(e).world
+            const hit = index.hitTestPoint(world, engine.pageId, { tolerance: 8 / engine.viewport.zoom })
+            callbacks.current.onCommentAt?.(world, hit, engine.pageId)
+          }
           return
         }
         const ending = active
@@ -548,6 +564,7 @@ export function EditorCanvas({ file, selection, fileId, assets, presence, onCanv
       const onCancel = () => {
         queueMicrotask(() => undo.end(true))
         handDrag = null
+        touchTap = null
         textDrag = false
         if (vectorDrag) vectors.pointerUp()
         vectorDrag = false

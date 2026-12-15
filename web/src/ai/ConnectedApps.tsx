@@ -20,7 +20,7 @@ export function ConnectedApps() {
     onSettled: () => qc.invalidateQueries({ queryKey: key }),
   })
   return (
-    <section aria-label="Connected apps" className="p-6">
+    <section aria-label="Connected apps" className="p-4 md:p-6">
       <h1 className="mb-1 text-xl font-semibold">Connected apps</h1>
       <p className="mb-4 max-w-xl text-sm text-slate-500">
         AI assistants such as Claude can work with your files through Fidma&apos;s MCP server at{' '}

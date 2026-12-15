@@ -87,7 +87,7 @@ export function NotificationBell({ api, navigate, tone = 'light', align = 'right
         <div
           role="dialog"
           aria-label="Notifications"
-          className={`absolute ${align === 'right' ? 'right-0' : 'left-0'} top-full z-50 mt-1 w-80 rounded-lg border border-slate-200 bg-white text-slate-800 shadow-xl`}
+          className={`absolute ${align === 'right' ? 'right-0' : 'left-0'} top-full z-50 mt-1 w-80 max-w-[calc(100vw-1rem)] rounded-lg border border-slate-200 bg-white text-slate-800 shadow-xl`}
         >
           <header className="flex items-center gap-2 border-b border-slate-200 px-3 py-2">
             <h2 className="flex-1 text-sm font-semibold">Notifications</h2>

@@ -119,7 +119,7 @@ export function Composer({
         }}
         onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
         onKeyDown={onKeyDown}
-        className="w-full resize-none rounded border border-slate-300 px-2 py-1 text-sm text-slate-900 outline-none focus:border-sky-500"
+        className="w-full resize-none rounded border border-slate-300 px-2 py-1 text-base text-slate-900 outline-none focus:border-sky-500 md:text-sm"
       />
       {options.length > 0 && (
         <ul

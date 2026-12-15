@@ -22,8 +22,8 @@ export function SetPassword() {
   })
   const mismatch = repeat !== '' && repeat !== password
   return (
-    <main className="flex min-h-screen items-center justify-center bg-slate-50 text-slate-800">
-      <div className="w-80 rounded-lg border border-slate-200 bg-white p-6 shadow-sm">
+    <main className="flex min-h-dvh items-center justify-center bg-slate-50 p-4 text-slate-800">
+      <div className="w-full max-w-80 rounded-lg border border-slate-200 bg-white p-6 shadow-sm">
         <h1 className="text-lg font-semibold">Choose a password</h1>
         {set.isSuccess ? (
           <p className="mt-4 text-sm">
@@ -53,7 +53,7 @@ export function SetPassword() {
                 autoComplete="new-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="rounded border border-slate-300 px-2 py-1.5 text-sm focus:border-sky-500 focus:outline-none"
+                className="rounded border border-slate-300 px-2 py-1.5 text-base focus:border-sky-500 md:text-sm focus:outline-none"
               />
             </label>
             <label className="flex flex-col gap-1 text-xs text-slate-600">
@@ -64,7 +64,7 @@ export function SetPassword() {
                 autoComplete="new-password"
                 value={repeat}
                 onChange={(e) => setRepeat(e.target.value)}
-                className="rounded border border-slate-300 px-2 py-1.5 text-sm focus:border-sky-500 focus:outline-none"
+                className="rounded border border-slate-300 px-2 py-1.5 text-base focus:border-sky-500 md:text-sm focus:outline-none"
               />
             </label>
             {(mismatch || set.error) && (

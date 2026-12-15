@@ -22,6 +22,8 @@ import { useEditorState } from './store.ts'
 import { Toolbar } from './Toolbar.tsx'
 import { tools } from './toolbar.ts'
 import { useThumbnails } from '../output/use-thumbnails.ts'
+import { useNarrow } from '../ui/media.ts'
+import { MobileBar, PanelSlot, type MobileDrawer } from './MobileBar.tsx'
 
 export interface EditorShellProps {
   fileId: string
@@ -127,6 +129,11 @@ function Layout({
     if (canvas && thread.anchor.pageId === canvas.engine.pageId) canvas.engine.viewport.centerOn(pinPoint(canvas.engine.scene, thread.anchor))
   }
   const commentMode = tool === 'comment' && comments !== null
+  // Phones: the panels are closed and open over the canvas from the bar at the bottom.
+  const narrow = useNarrow()
+  const [drawer, setDrawer] = useState<MobileDrawer>(null)
+  const showLeft = showUI && (!narrow || drawer === 'left')
+  const showRight = showUI && (!narrow || drawer === 'right')
   // A thread named in the link opens once comments and the canvas are there.
   useEffect(() => {
     if (!openComment || !comments || !canvas) return
@@ -164,15 +171,19 @@ function Layout({
   ])
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-slate-100 text-slate-900">
-      {showUI && <Toolbar fileName={fileId} fileId={fileId} sync={roomState} presence={presence} />}
-      <div className="flex min-h-0 flex-1">
-        {showUI && <LeftPanel
-            file={loaded.status === 'ready' ? loaded.file : null}
-            selection={selection}
-            serverFileId={room ? fileId : undefined}
-            readOnly={readOnly}
-          />}
+    <div className="flex h-dvh flex-col overflow-hidden bg-slate-100 text-slate-900">
+      {showUI && <Toolbar fileName={fileId} fileId={fileId} sync={roomState} presence={presence} compact={narrow} />}
+      <div className="relative flex min-h-0 flex-1">
+        {showLeft && (
+          <PanelSlot narrow={narrow} side="left">
+            <LeftPanel
+              file={loaded.status === 'ready' ? loaded.file : null}
+              selection={selection}
+              serverFileId={room ? fileId : undefined}
+              readOnly={readOnly}
+            />
+          </PanelSlot>
+        )}
         {loaded.status === 'ready' ? (
           <div className="relative flex min-w-0 flex-1">
             <EditorCanvas
@@ -194,17 +205,30 @@ function Layout({
             </p>
           </div>
         )}
-        {showUI && commentMode && comments && <CommentsPanel store={comments} onShow={showThread} />}
-        {showUI && !commentMode && (
-          <RightPanel
-            file={loaded.status === 'ready' ? loaded.file : null}
-            selection={selection}
-            serverFileId={room ? fileId : undefined}
-            readOnly={readOnly}
-            images={assets}
-          />
+        {showRight && commentMode && comments && (
+          <PanelSlot narrow={narrow} side="right">
+            <CommentsPanel
+              store={comments}
+              onShow={(thread) => {
+                showThread(thread)
+                if (narrow) setDrawer(null)
+              }}
+            />
+          </PanelSlot>
+        )}
+        {showRight && !commentMode && (
+          <PanelSlot narrow={narrow} side="right">
+            <RightPanel
+              file={loaded.status === 'ready' ? loaded.file : null}
+              selection={selection}
+              serverFileId={room ? fileId : undefined}
+              readOnly={readOnly}
+              images={assets}
+            />
+          </PanelSlot>
         )}
       </div>
+      {showUI && narrow && <MobileBar drawer={drawer} onDrawer={setDrawer} readOnly={readOnly} rightLabel={commentMode ? 'Comments' : 'Design'} />}
     </div>
   )
 }
